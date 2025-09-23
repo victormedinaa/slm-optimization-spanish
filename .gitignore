@@ -1,0 +1,23 @@
+# Entorno Virtual
+venv/
+.venv/
+
+# Archivos de caché de Python
+__pycache__/
+*.pyc
+
+# Notebooks Checkpoints
+.ipynb_checkpoints/
+
+# Archivos de entorno (para claves secretas)
+.env
+
+# Archivos del sistema operativo
+.DS_Store
+
+# Datasets grandes (añade aquí las carpetas de datos si no quieres subirlas)
+data/
+datasets/
+
+# Modelos descargados
+models/
