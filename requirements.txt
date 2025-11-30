@@ -1,0 +1,22 @@
+# Core libraries for Deep Learning and LLMs
+torch>=2.2.0
+transformers>=4.40.0
+datasets>=2.19.0
+accelerate>=0.29.0
+
+# Efficient Training & Inference
+peft>=0.10.0
+bitsandbytes>=0.43.0
+auto-gptq>=0.7.1
+optimum>=1.19.0
+
+# Data Processing & Utilities
+pandas>=2.2.0
+numpy>=1.26.0
+scipy>=1.13.0
+tqdm>=4.66.0
+python-dotenv>=1.0.0
+
+# Visualization
+matplotlib>=3.8.0
+seaborn>=0.13.0
