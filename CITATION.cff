@@ -1,0 +1,10 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "slm-optimization-spanish: Spanish versus English MGSM accuracy of small instruct models under GGUF quantisation"
+authors:
+  - family-names: Medina
+    given-names: Victor
+version: 0.1.0
+license: MIT
+repository-code: "https://github.com/victormedinaa/slm-optimization-spanish"
+type: software
