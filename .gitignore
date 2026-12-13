@@ -1,36 +1,21 @@
-# Python artifacts
 __pycache__/
-*.pyc
-*.pyo
-*.pyd
-.Python
-env/
-venv/
+*.py[cod]
+.venv/
 .env
+.mypy_cache/
+.pytest_cache/
+.ruff_cache/
+.ipynb_checkpoints/
 
-# Jupyter Notebooks
-.ipynb_checkpoints
-
-# Model weights and Adapters (TOO BIG FOR GITHUB)
-output/
 models/
-adapters/
-final_models/
+*.gguf
 *.safetensors
 *.bin
 *.pt
-*.pth
 
-# Datasets
-data/
-*.csv
-*.json
-!examples/*.csv  # Keep small examples if any
+data/*
+!data/smoke/
 
-# IDE settings
-.vscode/
-.idea/
-
-# Logs
+runs/
 logs/
 *.log
