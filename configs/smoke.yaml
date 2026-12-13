@@ -1,0 +1,10 @@
+name: smoke
+seed: 0
+items_path: data/smoke/items.jsonl
+languages: [es, en]
+output_dir: runs
+generation:
+  max_new_tokens: 24
+runtime:
+  kind: replay
+  replies_path: data/smoke/replies.jsonl
