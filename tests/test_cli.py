@@ -77,3 +77,10 @@ def test_non_positive_limit_is_rejected(tmp_path: Path) -> None:
 def test_missing_config_exits_with_a_message(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="config file not found"):
         main(["evaluate", "--config", str(tmp_path / "absent.yaml")])
+
+
+def test_report_runs_on_the_smoke_outputs(tmp_path: Path) -> None:
+    run_dir = run_smoke(tmp_path, "reported")
+    main(["report", "--run-dir", str(run_dir), "--resamples", "200"])
+    assert (run_dir / "headline.md").read_text(encoding="utf-8").count("| stub-model |") == 2
+    assert (run_dir / "gap_vs_quant.png").is_file()
