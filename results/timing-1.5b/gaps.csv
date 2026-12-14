@@ -1,0 +1,2 @@
+model,level,n_items,accuracy_es,accuracy_en,gap,ci_low,ci_high,es_only,en_only,p_exact,p_mid,mde
+qwen2.5-1.5b-instruct,Q4_K_M,3,0.6666666666666666,0.6666666666666666,0.0,0.0,0.0,0,0,1.0,1.0,

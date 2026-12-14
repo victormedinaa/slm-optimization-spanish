@@ -1,0 +1,3 @@
+model,level,language,n_items,accuracy,ci_low,ci_high,truncated,no_answer,ambiguous,unparseable,correct_under_other_locale,mean_seconds,tokens_per_second
+qwen2.5-1.5b-instruct,Q4_K_M,en,3,0.6666666666666666,0.0,1.0,0,0,0,0,0,24.49488892866672,10.247035646128246
+qwen2.5-1.5b-instruct,Q4_K_M,es,3,0.6666666666666666,0.0,1.0,0,0,0,0,0,47.016784449668194,5.026573724673364
