@@ -15,6 +15,11 @@ models/
 
 data/*
 !data/smoke/
+!data/mgsm/
+data/mgsm/*
+!data/mgsm/mgsm_en.tsv
+!data/mgsm/mgsm_es.tsv
+!data/mgsm/ATTRIBUTION.md
 
 runs/
 logs/
