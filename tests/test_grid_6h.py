@@ -3,7 +3,7 @@ from pathlib import Path
 from conftest import REPO_ROOT
 
 from slm_es.cli import MGSM_ITEMS
-from slm_es.config import QuantisationConfig, load_config
+from slm_es.config import MgsmItemsConfig, QuantisationConfig, load_config
 from slm_es.generation import CellSettings, evaluate_grid, read_records
 from slm_es.items import Item
 from slm_es.runtime import Completion
@@ -56,4 +56,4 @@ def test_grid_6h_expands_to_eight_cells_of_all_mgsm_items(tmp_path: Path) -> Non
     assert set(records_per_cell.values()) == {250}
     assert added == len(EXPECTED_CELLS) * MGSM_ITEMS == 2000
     assert set(caps) == {config.generation.max_new_tokens}
-    assert config.items_path == Path("data/mgsm/items.jsonl")
+    assert config.items == MgsmItemsConfig(kind="mgsm", directory=Path("data/mgsm"))

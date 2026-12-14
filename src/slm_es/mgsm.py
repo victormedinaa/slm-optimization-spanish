@@ -6,6 +6,9 @@ row is ``question<TAB>answer``; row ``k`` is the same problem in every
 language. Gold answers are integers, sometimes written with ``,`` thousands
 separators in both files (for example ``2,125``). Rows are split on the tab
 only, because questions may contain unbalanced double quotes.
+
+Both files are committed under ``data/mgsm/`` unchanged; every load checks
+them against the pinned SHA-256, and ``refresh_tsv`` re-downloads them.
 """
 
 import hashlib
@@ -48,7 +51,7 @@ PINNED_MGSM = MgsmSource(
 
 
 class ChecksumError(ValueError):
-    """Raised when downloaded bytes do not match the pinned SHA-256."""
+    """Raised when MGSM bytes, local or downloaded, do not match the pinned SHA-256."""
 
 
 class MgsmFormatError(ValueError):
@@ -59,25 +62,43 @@ class ParallelItemsError(ValueError):
     """Raised when languages disagree on item ids or gold answers."""
 
 
-def download_tsv(source: MgsmSource, language: Language, directory: Path, fetch: Fetch) -> Path:
-    """Fetch one TSV into ``directory`` unless a verified copy is already there.
+def refresh_tsv(source: MgsmSource, language: Language, directory: Path, fetch: Fetch) -> Path:
+    """Download one TSV into ``directory``, replacing the local copy only if it verifies.
 
     Raises
     ------
     ChecksumError
-        If the fetched bytes do not hash to the pinned SHA-256.
+        If the fetched bytes do not hash to the pinned SHA-256; nothing is written.
     """
-    path = directory / f"mgsm_{language}.tsv"
-    expected = source.sha256[language]
-    if path.is_file() and _sha256(path.read_bytes()) == expected:
-        return path
     payload = fetch(source.url(language))
-    actual = _sha256(payload)
-    if actual != expected:
-        raise ChecksumError(f"mgsm_{language}.tsv has SHA-256 {actual}, expected {expected}")
+    _check_sha256(source, language, payload)
     directory.mkdir(parents=True, exist_ok=True)
+    path = directory / tsv_name(language)
     path.write_bytes(payload)
     return path
+
+
+def read_verified_tsv(source: MgsmSource, language: Language, directory: Path) -> str:
+    """Return the text of the local TSV for ``language`` after checking its SHA-256.
+
+    Raises
+    ------
+    FileNotFoundError
+        If the file is missing.
+    ChecksumError
+        If the file does not hash to the pinned SHA-256.
+    """
+    path = directory / tsv_name(language)
+    if not path.is_file():
+        raise FileNotFoundError(f"{path} not found; run `slm-es fetch-mgsm` to download it")
+    payload = path.read_bytes()
+    _check_sha256(source, language, payload)
+    return payload.decode("utf-8")
+
+
+def tsv_name(language: Language) -> str:
+    """Return the MGSM file name for ``language``, for example ``mgsm_es.tsv``."""
+    return f"mgsm_{language}.tsv"
 
 
 def parse_gold(text: str) -> int:
@@ -105,7 +126,7 @@ def parse_tsv(text: str, language: Language) -> list[Item]:
     for number, row in enumerate(text.splitlines(), start=1):
         fields = row.split("\t")
         if len(fields) != TSV_FIELDS:
-            raise MgsmFormatError(f"mgsm_{language}.tsv row {number}: expected 2 fields")
+            raise MgsmFormatError(f"{tsv_name(language)} row {number}: expected 2 fields")
         question, gold = fields
         items.append(
             Item(
@@ -134,18 +155,20 @@ def interleave_parallel(by_language: Mapping[Language, list[Item]]) -> list[Item
     return [item for row in zip(*columns, strict=True) for item in row]
 
 
-def load_mgsm(
-    source: MgsmSource, languages: tuple[Language, ...], directory: Path, fetch: Fetch
-) -> list[Item]:
-    """Download (if needed), verify and parse MGSM in ``languages`` as parallel items."""
+def load_mgsm(source: MgsmSource, languages: tuple[Language, ...], directory: Path) -> list[Item]:
+    """Verify and parse the local MGSM files in ``languages`` as parallel items."""
     by_language = {
-        language: parse_tsv(
-            download_tsv(source, language, directory, fetch).read_text(encoding="utf-8"),
-            language,
-        )
+        language: parse_tsv(read_verified_tsv(source, language, directory), language)
         for language in languages
     }
     return interleave_parallel(by_language)
+
+
+def _check_sha256(source: MgsmSource, language: Language, payload: bytes) -> None:
+    expected = source.sha256[language]
+    actual = _sha256(payload)
+    if actual != expected:
+        raise ChecksumError(f"{tsv_name(language)} has SHA-256 {actual}, expected {expected}")
 
 
 def _sha256(payload: bytes) -> str:

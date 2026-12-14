@@ -1,6 +1,8 @@
 name: headline
 seed: 0
-items_path: data/mgsm/items.jsonl
+items:
+  kind: mgsm
+  directory: data/mgsm
 languages: [es, en]
 output_dir: results
 generation:

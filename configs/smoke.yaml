@@ -1,6 +1,8 @@
 name: smoke
 seed: 0
-items_path: data/smoke/items.jsonl
+items:
+  kind: jsonl
+  path: data/smoke/items.jsonl
 languages: [es, en]
 output_dir: runs
 generation:
