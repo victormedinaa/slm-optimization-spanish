@@ -70,6 +70,15 @@ def test_cell_summary_reports_speed() -> None:
     assert first.tokens_per_second == pytest.approx(20.0)
 
 
+def test_locale_rescues_are_counted_but_not_scored() -> None:
+    rescued = record("F16", "es", 0, "wrong")
+    rescued = ItemRecord(**{**rescued.__dict__, "reply": "Respuesta final: 70,000", "gold": 70000})
+    plain = ItemRecord(**{**rescued.__dict__, "item_id": "i01", "reply": "Respuesta final: 5"})
+    summary = build_report({("m", "F16", "es"): [rescued, plain]}, SETTINGS).cells[0]
+    assert summary.accuracy == 0.0
+    assert summary.correct_under_other_locale == 1
+
+
 def test_report_is_deterministic_under_a_seed() -> None:
     assert build_report(CELLS, SETTINGS) == build_report(CELLS, SETTINGS)
 
