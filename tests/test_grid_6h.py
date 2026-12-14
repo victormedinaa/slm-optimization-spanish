@@ -1,14 +1,15 @@
 from pathlib import Path
 
+import pytest
 from conftest import REPO_ROOT
 
-from slm_es.cli import MGSM_ITEMS
+from slm_es.cli import MGSM_ITEMS, load_items
 from slm_es.config import MgsmItemsConfig, QuantisationConfig, load_config
 from slm_es.generation import CellSettings, evaluate_grid, read_records
-from slm_es.items import Item
 from slm_es.runtime import Completion
 
 GRID_6H = REPO_ROOT / "configs" / "grid_6h.yaml"
+HEADLINE = REPO_ROOT / "configs" / "headline.yaml"
 EXPECTED_CELLS = {
     (model, level, language)
     for model in ("qwen2.5-0.5b-instruct", "qwen2.5-1.5b-instruct")
@@ -29,15 +30,14 @@ class FixedReplyRuntime:
         return {"runtime": "fixed"}
 
 
-def parallel_items(count: int) -> list[Item]:
-    return [
-        Item(item_id=f"mgsm-{n:03d}", language=language, question=f"q{n}", answer=n)
-        for n in range(1, count + 1)
-        for language in ("es", "en")
-    ]
+def test_headline_config_is_the_grid_6h_config() -> None:
+    assert load_config(HEADLINE) == load_config(GRID_6H)
 
 
-def test_grid_6h_expands_to_eight_cells_of_all_mgsm_items(tmp_path: Path) -> None:
+def test_grid_6h_expands_to_eight_cells_of_all_mgsm_items(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(REPO_ROOT)
     config = load_config(GRID_6H).model_copy(update={"output_dir": tmp_path})
     caps: list[int] = []
 
@@ -45,7 +45,7 @@ def test_grid_6h_expands_to_eight_cells_of_all_mgsm_items(tmp_path: Path) -> Non
         return FixedReplyRuntime(caps)
 
     settings = CellSettings(config.generation.max_new_tokens, iter(range(10**6)).__next__)
-    added = evaluate_grid(config, parallel_items(MGSM_ITEMS), build_runtime, settings)
+    added = evaluate_grid(config, load_items(config), build_runtime, settings)
 
     run_dir = tmp_path / config.name
     records_per_cell = {
