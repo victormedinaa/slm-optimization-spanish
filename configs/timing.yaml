@@ -1,0 +1,24 @@
+name: timing
+seed: 0
+items_path: data/mgsm/items.jsonl
+languages: [es, en]
+output_dir: results
+generation:
+  max_new_tokens: 512
+runtime:
+  kind: ollama
+  base_url: http://localhost:11434
+  num_thread: 4
+  num_ctx: 2048
+  request_timeout_seconds: 900
+models:
+  - name: qwen2.5-0.5b-instruct
+    quantisations:
+      - level: Q4_K_M
+        tag: hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M
+        sha256: 74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db
+  - name: qwen2.5-3b-instruct
+    quantisations:
+      - level: Q4_K_M
+        tag: hf.co/Qwen/Qwen2.5-3B-Instruct-GGUF:Q4_K_M
+        sha256: 626b4a6678b86442240e33df819e00132d3ba7dddfe1cdc4fbb18e0a9615c62d
