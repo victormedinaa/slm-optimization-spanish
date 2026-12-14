@@ -28,6 +28,7 @@ from slm_es.mgsm import (
     ParallelItemsError,
     load_mgsm,
 )
+from slm_es.report import ReportSettings, write_report
 from slm_es.runtime import (
     ModelDigestError,
     ModelNotAvailableError,
@@ -39,6 +40,11 @@ from slm_es.runtime import (
 from slm_es.transport import UrllibJsonClient, fetch_bytes
 
 logger = logging.getLogger(__name__)
+
+DEFAULT_RESAMPLES = 10_000
+CONFIDENCE = 0.95
+MCNEMAR_ALPHA = 0.05
+TARGET_POWER = 0.8
 
 USER_ERRORS = (
     ConfigError,
@@ -105,7 +111,51 @@ def build_parser() -> argparse.ArgumentParser:
         default=Path("data/mgsm/items.jsonl"),
         help="Items file to write (default: data/mgsm/items.jsonl).",
     )
+    report = commands.add_parser(
+        "report",
+        help="Compute accuracies, paired gaps, McNemar tests and bootstrap CIs for a run "
+        "and write cells.csv, gaps.csv, gap_changes.csv, headline.md and a figure.",
+    )
+    report.add_argument(
+        "--run-dir",
+        type=Path,
+        required=True,
+        help="Run directory holding <model>/<level>/<language>.jsonl, for example "
+        "runs/smoke or results/headline.",
+    )
+    report.add_argument(
+        "--figure",
+        type=Path,
+        default=None,
+        help="Where to write the gap-versus-quantisation PNG (default: "
+        "<run-dir>/gap_vs_quant.png).",
+    )
+    report.add_argument(
+        "--resamples",
+        type=positive_int,
+        default=DEFAULT_RESAMPLES,
+        help=f"Bootstrap resamples (default: {DEFAULT_RESAMPLES}).",
+    )
+    report.add_argument(
+        "--seed",
+        type=int,
+        default=0,
+        help="Seed of the bootstrap generator (default: 0).",
+    )
     return parser
+
+
+def run_report(run_dir: Path, figure: Path | None, resamples: int, seed: int) -> None:
+    """Write the statistics and figure of one run."""
+    settings = ReportSettings(resamples, CONFIDENCE, MCNEMAR_ALPHA, TARGET_POWER, seed)
+    report = write_report(run_dir, figure or run_dir / "gap_vs_quant.png", settings)
+    logger.info(
+        "%d cells, %d gaps, %d gap changes written to %s",
+        len(report.cells),
+        len(report.gaps),
+        len(report.changes),
+        run_dir,
+    )
 
 
 def build_runtime(config: RunConfig, quantisation: QuantisationConfig) -> Runtime:
@@ -152,6 +202,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         if args.command == "fetch-mgsm":
             run_fetch_mgsm(args.raw_dir, args.output)
+        elif args.command == "report":
+            run_report(args.run_dir, args.figure, args.resamples, args.seed)
         elif args.command == "evaluate":
             run_evaluate(load_config(args.config), Path.cwd(), args.limit)
     except USER_ERRORS as error:

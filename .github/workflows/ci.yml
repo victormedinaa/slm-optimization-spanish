@@ -25,3 +25,4 @@ jobs:
       - run: uv run mypy src
       - run: uv run pytest
       - run: uv run slm-es evaluate --config configs/smoke.yaml
+      - run: uv run slm-es report --run-dir runs/smoke
