@@ -60,6 +60,22 @@ uv run slm-es report --run-dir results/headline --figure docs/figures/gap_vs_qua
 
 `evaluate` is resumable: rerunning it skips items already on disk, and it refuses to continue a cell if the prompt, the Ollama version, the chat template or the thread count changed. Every invocation writes `run.json` with the resolved config, git commit, seed, CPU model and package versions.
 
+### A smaller grid for one sitting
+
+`configs/grid_6h.yaml` keeps both languages and all 250 items but only Qwen2.5-0.5B and 1.5B at Q8_0 and Q4_K_M: 8 cells, 2000 replies, about 4.2 GB of GGUF files (2.6 GB if the Q4_K_M tags from the timing passes are already pulled). It caps replies at 384 tokens instead of 512; the longest reply I measured for these two models was 299 tokens.
+
+```bash
+uv run slm-es fetch-mgsm
+ollama pull hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q8_0
+ollama pull hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M
+ollama pull hf.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q8_0
+ollama pull hf.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M
+uv run slm-es evaluate --config configs/grid_6h.yaml
+uv run slm-es report --run-dir results/grid-6h --figure docs/figures/gap_vs_quant_grid_6h.png
+```
+
+Expected duration on my 238V with 4 threads: about 6.4 to 8.4 hours on an otherwise idle machine and 12 to 16 hours while another job holds half the cores. The inputs are the timing passes in `results/timing/` and `results/timing-1.5b/` (`uv run slm-es evaluate --config configs/timing_1.5b.yaml --limit 3`); the range comes from not knowing whether Q8_0 decodes as fast as Q4_K_M or slower in proportion to its file size. The derivation is in `docs/decisions.md`. Check the `truncated` column of `results/grid-6h/cells.csv`: more than a few percent in a cell means the cap changed that cell's accuracy.
+
 ## How a reply is scored
 
 ```mermaid
