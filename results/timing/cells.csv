@@ -1,0 +1,5 @@
+model,level,language,n_items,accuracy,ci_low,ci_high,truncated,no_answer,ambiguous,unparseable,correct_under_other_locale,mean_seconds,tokens_per_second
+qwen2.5-0.5b-instruct,Q4_K_M,en,3,0.6666666666666666,0.0,1.0,0,0,0,0,0,15.410700583999036,14.621874723028323
+qwen2.5-0.5b-instruct,Q4_K_M,es,3,0.0,0.0,0.0,0,0,0,0,0,2.6244543443317525,3.68330532689378
+qwen2.5-3b-instruct,Q4_K_M,en,1,1.0,1.0,1.0,0,0,0,0,0,101.27074580100088,3.24871706431877
+qwen2.5-3b-instruct,Q4_K_M,es,1,1.0,1.0,1.0,0,0,0,0,0,81.16491533700173,2.230027583328053
