@@ -19,6 +19,23 @@ class _Frozen(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
 
 
+class JsonlItemsConfig(_Frozen):
+    """Items already written as JSON Lines; used by the smoke config and tests."""
+
+    kind: Literal["jsonl"]
+    path: Path
+
+
+class MgsmItemsConfig(_Frozen):
+    """The committed MGSM TSV files, checked against their pinned SHA-256 before use."""
+
+    kind: Literal["mgsm"]
+    directory: Path
+
+
+ItemsConfig = Annotated[JsonlItemsConfig | MgsmItemsConfig, Field(discriminator="kind")]
+
+
 class ReplayRuntimeConfig(_Frozen):
     """Runtime that returns recorded replies; used by the smoke config and tests."""
 
@@ -76,7 +93,7 @@ class RunConfig(_Frozen):
 
     name: Slug
     seed: int = Field(ge=0)
-    items_path: Path
+    items: ItemsConfig
     languages: tuple[Language, ...] = Field(min_length=1)
     output_dir: Path
     generation: GenerationConfig

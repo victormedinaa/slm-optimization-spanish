@@ -1,6 +1,5 @@
 """Evaluation items read from JSON Lines."""
 
-from collections.abc import Iterable
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -40,14 +39,6 @@ def read_items(path: Path, languages: tuple[Language, ...]) -> list[Item]:
     items = [_parse_line(path, number, line) for number, line in _numbered_lines(path)]
     _reject_duplicates(path, items)
     return [item for item in items if item.language in languages]
-
-
-def write_items(path: Path, items: Iterable[Item]) -> int:
-    """Write items as JSON Lines to ``path`` and return how many were written."""
-    path.parent.mkdir(parents=True, exist_ok=True)
-    lines = [item.model_dump_json() for item in items]
-    path.write_text("".join(f"{line}\n" for line in lines), encoding="utf-8")
-    return len(lines)
 
 
 def _numbered_lines(path: Path) -> list[tuple[int, str]]:

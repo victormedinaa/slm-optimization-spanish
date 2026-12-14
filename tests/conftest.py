@@ -11,7 +11,7 @@ def config_dict() -> dict[str, object]:
     return {
         "name": "unit",
         "seed": 7,
-        "items_path": "data/smoke/items.jsonl",
+        "items": {"kind": "jsonl", "path": "data/smoke/items.jsonl"},
         "languages": ["es", "en"],
         "output_dir": "runs",
         "generation": {"max_new_tokens": 16},

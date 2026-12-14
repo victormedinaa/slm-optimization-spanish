@@ -2,6 +2,7 @@ import hashlib
 from pathlib import Path
 
 import pytest
+from conftest import REPO_ROOT
 
 from slm_es.config import Language
 from slm_es.items import Item
@@ -15,6 +16,7 @@ from slm_es.mgsm import (
     load_mgsm,
     parse_gold,
     parse_tsv,
+    refresh_tsv,
 )
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -41,30 +43,49 @@ class FixtureFetch:
         return fixture_bytes(language)
 
 
-def test_both_languages_share_ids_and_gold_answers(tmp_path: Path) -> None:
-    items = load_mgsm(FIXTURE_SOURCE, ("es", "en"), tmp_path, FixtureFetch())
+def test_both_languages_share_ids_and_gold_answers() -> None:
+    items = load_mgsm(FIXTURE_SOURCE, ("es", "en"), FIXTURES)
     spanish = [(i.item_id, i.answer) for i in items if i.language == "es"]
     english = [(i.item_id, i.answer) for i in items if i.language == "en"]
     assert spanish == english == [("mgsm-001", 36), ("mgsm-002", 2125), ("mgsm-003", 20)]
     assert [i.language for i in items[:2]] == ["es", "en"]
 
 
-def test_question_with_quotes_survives_parsing(tmp_path: Path) -> None:
-    items = load_mgsm(FIXTURE_SOURCE, ("es",), tmp_path, FixtureFetch())
+def test_question_with_quotes_survives_parsing() -> None:
+    items = load_mgsm(FIXTURE_SOURCE, ("es",), FIXTURES)
     assert items[2].question.startswith('Sam dice "hola"')
 
 
-def test_verified_copy_is_not_downloaded_again(tmp_path: Path) -> None:
-    fetch = FixtureFetch()
-    load_mgsm(FIXTURE_SOURCE, ("es", "en"), tmp_path, fetch)
-    load_mgsm(FIXTURE_SOURCE, ("es", "en"), tmp_path, fetch)
-    assert len(fetch.urls) == 2
+def test_committed_files_match_the_pinned_checksums() -> None:
+    items = load_mgsm(PINNED_MGSM, ("es", "en"), REPO_ROOT / "data" / "mgsm")
+    assert len(items) == 500
+    assert items[-1].item_id == "mgsm-250"
 
 
-def test_checksum_mismatch_is_rejected_and_nothing_is_written(tmp_path: Path) -> None:
+def test_edited_local_file_is_rejected(tmp_path: Path) -> None:
+    (tmp_path / "mgsm_es.tsv").write_bytes(fixture_bytes("es") + b"q\t1\n")
     with pytest.raises(ChecksumError, match=r"mgsm_es\.tsv"):
-        load_mgsm(PINNED_MGSM, ("es",), tmp_path, lambda _url: fixture_bytes("es"))
-    assert not (tmp_path / "mgsm_es.tsv").exists()
+        load_mgsm(FIXTURE_SOURCE, ("es",), tmp_path)
+
+
+def test_missing_local_file_names_the_refresh_command(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match="fetch-mgsm"):
+        load_mgsm(FIXTURE_SOURCE, ("en",), tmp_path)
+
+
+def test_refresh_writes_a_verified_download(tmp_path: Path) -> None:
+    fetch = FixtureFetch()
+    path = refresh_tsv(FIXTURE_SOURCE, "en", tmp_path, fetch)
+    assert fetch.urls == ["fixture://mgsm_en.tsv"]
+    assert path.read_bytes() == fixture_bytes("en")
+
+
+def test_refresh_mismatch_leaves_the_local_copy_untouched(tmp_path: Path) -> None:
+    local = tmp_path / "mgsm_es.tsv"
+    local.write_bytes(b"local")
+    with pytest.raises(ChecksumError, match=r"mgsm_es\.tsv"):
+        refresh_tsv(PINNED_MGSM, "es", tmp_path, lambda _url: fixture_bytes("es"))
+    assert local.read_bytes() == b"local"
 
 
 def test_pinned_source_points_at_a_commit() -> None:

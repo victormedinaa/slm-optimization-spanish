@@ -12,13 +12,15 @@ from pydantic import ValidationError
 
 from slm_es.config import (
     ConfigError,
+    JsonlItemsConfig,
+    Language,
     QuantisationConfig,
     ReplayRuntimeConfig,
     RunConfig,
     load_config,
 )
 from slm_es.generation import CellSettings, StaleResultsError, evaluate_grid
-from slm_es.items import Item, ItemFileError, read_items, write_items
+from slm_es.items import Item, ItemFileError, read_items
 from slm_es.metadata import collect_run_metadata, write_run_metadata
 from slm_es.mgsm import (
     MGSM_COMMIT,
@@ -27,6 +29,7 @@ from slm_es.mgsm import (
     MgsmFormatError,
     ParallelItemsError,
     load_mgsm,
+    refresh_tsv,
 )
 from slm_es.report import ReportSettings, write_report
 from slm_es.runtime import (
@@ -47,6 +50,8 @@ CONFIDENCE = 0.95
 MCNEMAR_ALPHA = 0.05
 TARGET_POWER = 0.8
 MGSM_ITEMS = 250
+MGSM_DIRECTORY = Path("data/mgsm")
+MGSM_LANGUAGES: tuple[Language, ...] = ("es", "en")
 DISCORDANT_RATES = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4)
 
 USER_ERRORS = (
@@ -99,20 +104,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     fetch = commands.add_parser(
         "fetch-mgsm",
-        help="Download the Spanish and English MGSM test files at the pinned commit, "
-        "verify their SHA-256 and write parallel items as JSON Lines.",
+        help="Optional: re-download the Spanish and English MGSM test files at the "
+        "pinned commit and replace the committed copies only if their SHA-256 matches.",
     )
     fetch.add_argument(
-        "--raw-dir",
+        "--directory",
         type=Path,
-        default=Path("data/mgsm/raw"),
-        help="Where the verified TSV files are kept (default: data/mgsm/raw).",
-    )
-    fetch.add_argument(
-        "--output",
-        type=Path,
-        default=Path("data/mgsm/items.jsonl"),
-        help="Items file to write (default: data/mgsm/items.jsonl).",
+        default=MGSM_DIRECTORY,
+        help=f"Where the TSV files are written (default: {MGSM_DIRECTORY}).",
     )
     report = commands.add_parser(
         "report",
@@ -209,23 +208,32 @@ def first_items(items: list[Item], limit: int | None) -> list[Item]:
     return [item for item in items if item.item_id in set(ids)]
 
 
+def load_items(config: RunConfig) -> list[Item]:
+    """Read the items of ``config`` in its languages; MGSM files are verified first."""
+    source = config.items
+    if isinstance(source, JsonlItemsConfig):
+        return read_items(source.path, config.languages)
+    return load_mgsm(PINNED_MGSM, config.languages, source.directory)
+
+
 def run_evaluate(config: RunConfig, repo_dir: Path, limit: int | None) -> Path:
     """Evaluate the grid of ``config`` and return the run directory."""
     run_dir = config.output_dir / config.name
     write_run_metadata(run_dir, collect_run_metadata(config, repo_dir, datetime.now(UTC)))
-    items = first_items(read_items(config.items_path, config.languages), limit)
+    items = first_items(load_items(config), limit)
     settings = CellSettings(config.generation.max_new_tokens, time.perf_counter)
     added = evaluate_grid(config, items, lambda q: build_runtime(config, q), settings)
     logger.info("added %d records under %s", added, run_dir)
     return run_dir
 
 
-def run_fetch_mgsm(raw_dir: Path, output: Path) -> Path:
-    """Download, verify and convert MGSM; return the items file path."""
-    items = load_mgsm(PINNED_MGSM, ("es", "en"), raw_dir, fetch_bytes)
-    count = write_items(output, items)
-    logger.info("wrote %d MGSM items (commit %s) to %s", count, MGSM_COMMIT, output)
-    return output
+def run_fetch_mgsm(directory: Path) -> list[Item]:
+    """Re-download and verify both MGSM files into ``directory``; return the parsed items."""
+    for language in MGSM_LANGUAGES:
+        refresh_tsv(PINNED_MGSM, language, directory, fetch_bytes)
+    items = load_mgsm(PINNED_MGSM, MGSM_LANGUAGES, directory)
+    logger.info("verified %d MGSM items (commit %s) in %s", len(items), MGSM_COMMIT, directory)
+    return items
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -234,7 +242,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = build_parser().parse_args(argv)
     try:
         if args.command == "fetch-mgsm":
-            run_fetch_mgsm(args.raw_dir, args.output)
+            run_fetch_mgsm(args.directory)
         elif args.command == "mde":
             run_mde(args.items, args.output)
         elif args.command == "report":

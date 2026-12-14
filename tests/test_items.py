@@ -3,7 +3,7 @@ from pathlib import Path
 
 import pytest
 
-from slm_es.items import ItemFileError, read_items, write_items
+from slm_es.items import ItemFileError, read_items
 
 
 def write_lines(tmp_path: Path, rows: list[dict[str, object]]) -> Path:
@@ -41,10 +41,3 @@ def test_invalid_line_reports_its_number(tmp_path: Path) -> None:
 def test_missing_file_is_reported(tmp_path: Path) -> None:
     with pytest.raises(ItemFileError, match="not found"):
         read_items(tmp_path / "absent.jsonl", ("es",))
-
-
-def test_written_items_read_back_unchanged(tmp_path: Path) -> None:
-    items = read_items(write_lines(tmp_path, ROWS), ("es", "en"))
-    path = tmp_path / "copy.jsonl"
-    assert write_items(path, items) == 2
-    assert read_items(path, ("es", "en")) == items
