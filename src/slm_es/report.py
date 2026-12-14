@@ -27,7 +27,7 @@ from slm_es.stats import (
     paired_bootstrap_ci,
     paired_minimum_detectable_effect,
 )
-from slm_es.verifier import Verdict
+from slm_es.verifier import Verdict, score_reply
 
 PRECISION_ORDER: tuple[QuantLevel, ...] = get_args(QuantLevel)
 SERIES_COLOURS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")
@@ -61,6 +61,7 @@ class CellSummary:
     no_answer: int
     ambiguous: int
     unparseable: int
+    correct_under_other_locale: int
     mean_seconds: float
     tokens_per_second: float
 
@@ -119,6 +120,23 @@ def aligned(*columns: Mapping[str, bool]) -> tuple[BoolArray, ...]:
     return tuple(np.array([column[i] for i in shared], dtype=bool) for column in columns)
 
 
+OTHER_LOCALE: Mapping[Language, Language] = {"es": "en", "en": "es"}
+
+
+def count_locale_rescues(records: Sequence[ItemRecord]) -> int:
+    """Count failed, untruncated replies that would score correct under the other locale.
+
+    A diagnostic only: scoring never switches locale. A high count in Spanish
+    means the model wrote English-style numbers ("70,000") in Spanish replies.
+    """
+    return sum(
+        record.verdict not in (Verdict.CORRECT, Verdict.TRUNCATED)
+        and score_reply(record.reply, record.gold, OTHER_LOCALE[record.language]).verdict
+        == Verdict.CORRECT
+        for record in records
+    )
+
+
 def summarise_cell(
     key: CellKey, records: Sequence[ItemRecord], rng: np.random.Generator, settings: ReportSettings
 ) -> CellSummary:
@@ -139,6 +157,7 @@ def summarise_cell(
         no_answer=verdicts.count(Verdict.NO_ANSWER),
         ambiguous=verdicts.count(Verdict.AMBIGUOUS),
         unparseable=verdicts.count(Verdict.UNPARSEABLE),
+        correct_under_other_locale=count_locale_rescues(records),
         mean_seconds=seconds / len(records),
         tokens_per_second=sum(record.tokens for record in records) / seconds if seconds else 0.0,
     )
