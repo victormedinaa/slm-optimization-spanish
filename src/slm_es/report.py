@@ -265,7 +265,9 @@ def write_csv(path: Path, rows: Sequence[SummaryRow], row_type: type[SummaryRow]
     """Write dataclass rows to ``path`` with a header taken from ``row_type``."""
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("w", encoding="utf-8", newline="") as handle:
-        writer = csv.DictWriter(handle, fieldnames=[f.name for f in fields(row_type)])
+        writer = csv.DictWriter(
+            handle, fieldnames=[f.name for f in fields(row_type)], lineterminator="\n"
+        )
         writer.writeheader()
         writer.writerows(asdict(row) for row in rows)
 
