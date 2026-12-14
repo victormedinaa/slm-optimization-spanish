@@ -1,0 +1,19 @@
+name: timing-1.5b
+seed: 0
+items_path: data/mgsm/items.jsonl
+languages: [es, en]
+output_dir: results
+generation:
+  max_new_tokens: 512
+runtime:
+  kind: ollama
+  base_url: http://localhost:11434
+  num_thread: 4
+  num_ctx: 2048
+  request_timeout_seconds: 900
+models:
+  - name: qwen2.5-1.5b-instruct
+    quantisations:
+      - level: Q4_K_M
+        tag: hf.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M
+        sha256: 6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e
