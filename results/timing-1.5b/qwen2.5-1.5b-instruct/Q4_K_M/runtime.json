@@ -1,0 +1,10 @@
+{
+  "gguf_sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+  "num_ctx": "2048",
+  "num_thread": "4",
+  "ollama_version": "0.40.22",
+  "runtime": "ollama",
+  "tag": "hf.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M",
+  "template_sha256": "e94a8ecb9327ded799604a2e478659bc759230fe316c50d686358f932f52776c",
+  "template_source": "go_template"
+}

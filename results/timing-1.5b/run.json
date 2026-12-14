@@ -1,0 +1,93 @@
+{
+  "config": {
+    "generation": {
+      "max_new_tokens": 512
+    },
+    "items_path": "data/mgsm/items.jsonl",
+    "languages": [
+      "es",
+      "en"
+    ],
+    "models": [
+      {
+        "name": "qwen2.5-1.5b-instruct",
+        "quantisations": [
+          {
+            "level": "Q4_K_M",
+            "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+            "tag": "hf.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF:Q4_K_M"
+          }
+        ]
+      }
+    ],
+    "name": "timing-1.5b",
+    "output_dir": "results",
+    "runtime": {
+      "base_url": "http://localhost:11434",
+      "kind": "ollama",
+      "num_ctx": 2048,
+      "num_thread": 4,
+      "request_timeout_seconds": 900.0
+    },
+    "seed": 0
+  },
+  "cpu": "Intel(R) Core(TM) Ultra 5 238V",
+  "git": {
+    "dirty": false,
+    "sha": "db0b785fe6b7fb2a66c84deb72969f3c738d3beb"
+  },
+  "packages": {
+    "PyYAML": "6.0.4",
+    "Pygments": "2.21.0",
+    "annotated-types": "0.8.0",
+    "ast_serialize": "0.13.1",
+    "cfgv": "3.5.0",
+    "contourpy": "1.4.0",
+    "cycler": "0.12.1",
+    "distlib": "0.4.5",
+    "filelock": "4.5.2",
+    "fonttools": "4.69.1",
+    "formulaic": "1.2.2",
+    "hypothesis": "6.173.2",
+    "identify": "2.6.20",
+    "iniconfig": "2.3.1",
+    "interface_meta": "2.0.1",
+    "kiwisolver": "1.5.1",
+    "librt": "0.17.0",
+    "matplotlib": "3.11.2",
+    "mypy": "2.4.1",
+    "mypy_extensions": "1.2.0",
+    "narwhals": "2.31.0",
+    "nodeenv": "1.12.0",
+    "numpy": "2.5.5",
+    "packaging": "26.4",
+    "pandas": "3.1.2",
+    "pathspec": "1.1.1",
+    "patsy": "1.0.3",
+    "pillow": "13.0.0",
+    "platformdirs": "4.14.10",
+    "pluggy": "1.7.0",
+    "pre_commit": "4.7.0",
+    "pydantic": "2.14.4",
+    "pydantic_core": "2.50.5",
+    "pyparsing": "3.3.3",
+    "pytest": "9.2.0",
+    "python-dateutil": "4.0.0",
+    "python-discovery": "1.9.12",
+    "ruff": "0.17.7",
+    "scipy": "1.18.1",
+    "slm-optimization-spanish": "0.1.0",
+    "sortedcontainers": "2.4.0",
+    "statsmodels": "0.15.0",
+    "types-PyYAML": "6.0.12.20261206",
+    "typing-inspection": "0.4.5",
+    "typing_extensions": "4.16.0",
+    "tzdata": "2026.6",
+    "virtualenv": "21.17.5",
+    "wrapt": "2.5.2"
+  },
+  "platform": "Linux-6.18.58.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+  "python": "3.12.3",
+  "seed": 0,
+  "started_at": "2026-12-14T18:35:40.673255+00:00"
+}
