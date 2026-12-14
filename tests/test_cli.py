@@ -2,59 +2,78 @@ import json
 from pathlib import Path
 
 import pytest
+from conftest import REPO_ROOT
 
 from slm_es.cli import main
-
-REPO_ROOT = Path(__file__).resolve().parents[1]
 
 
 def read_jsonl(path: Path) -> list[dict[str, object]]:
     return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()]
 
 
-def run_smoke(tmp_path: Path, output: str) -> Path:
+def run_smoke(tmp_path: Path, output: str, *extra: str) -> Path:
     config = (REPO_ROOT / "configs" / "smoke.yaml").read_text(encoding="utf-8")
     config_path = tmp_path / f"{output}.yaml"
-    config_path.write_text(config.replace("output_dir: runs", f"output_dir: {output}"))
-    main(["generate", "--config", str(config_path)])
-    return Path(output) / "smoke"
+    config_path.write_text(config.replace("output_dir: runs", f"output_dir: {tmp_path / output}"))
+    main(["evaluate", "--config", str(config_path), *extra])
+    return tmp_path / output / "smoke"
+
+
+def verdicts(run_dir: Path, level: str, language: str) -> list[object]:
+    return [
+        row["verdict"] for row in read_jsonl(run_dir / "stub-model" / level / f"{language}.jsonl")
+    ]
 
 
 def without_timing(rows: list[dict[str, object]]) -> list[dict[str, object]]:
     return [{key: value for key, value in row.items() if key != "seconds"} for row in rows]
 
 
-def test_smoke_config_runs_end_to_end(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.fixture(autouse=True)
+def at_repo_root(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.chdir(REPO_ROOT)
-    run_dir = run_smoke(tmp_path, str(tmp_path / "first"))
-    replies = read_jsonl(run_dir / "replies.jsonl")
-    assert [(row["item_id"], row["language"]) for row in replies] == [
-        ("smoke-001", "es"),
-        ("smoke-001", "en"),
-        ("smoke-002", "es"),
-        ("smoke-002", "en"),
+
+
+def test_smoke_config_runs_end_to_end(tmp_path: Path) -> None:
+    run_dir = run_smoke(tmp_path, "first")
+    assert verdicts(run_dir, "F16", "es") == ["correct"] * 6
+    assert verdicts(run_dir, "Q4_K_M", "es") == [
+        "correct",
+        "wrong",
+        "truncated",
+        "correct",
+        "ambiguous",
+        "wrong",
     ]
-    assert [row["truncated"] for row in replies] == [False, False, False, True]
     metadata = json.loads((run_dir / "run.json").read_text(encoding="utf-8"))
     assert metadata["seed"] == 0
     assert metadata["config"]["name"] == "smoke"
 
 
-def test_smoke_replies_are_deterministic(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.chdir(REPO_ROOT)
-    first = run_smoke(tmp_path, str(tmp_path / "first"))
-    second = run_smoke(tmp_path, str(tmp_path / "second"))
-    assert without_timing(read_jsonl(first / "replies.jsonl")) == without_timing(
-        read_jsonl(second / "replies.jsonl")
-    )
+def test_smoke_records_are_deterministic(tmp_path: Path) -> None:
+    first = run_smoke(tmp_path, "first") / "stub-model" / "Q4_K_M" / "en.jsonl"
+    second = run_smoke(tmp_path, "second") / "stub-model" / "Q4_K_M" / "en.jsonl"
+    assert without_timing(read_jsonl(first)) == without_timing(read_jsonl(second))
 
 
-def test_help_lists_the_generate_command(capsys: pytest.CaptureFixture[str]) -> None:
+def test_limit_keeps_the_first_items_per_language(tmp_path: Path) -> None:
+    run_dir = run_smoke(tmp_path, "limited", "--limit", "2")
+    assert len(verdicts(run_dir, "F16", "en")) == 2
+
+
+def test_help_lists_the_commands(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit):
         main(["--help"])
-    assert "generate" in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert "evaluate" in out
+    assert "fetch-mgsm" in out
+
+
+def test_non_positive_limit_is_rejected(tmp_path: Path) -> None:
+    with pytest.raises(SystemExit):
+        main(["evaluate", "--config", "configs/smoke.yaml", "--limit", "0"])
 
 
 def test_missing_config_exits_with_a_message(tmp_path: Path) -> None:
     with pytest.raises(SystemExit, match="config file not found"):
-        main(["generate", "--config", str(tmp_path / "absent.yaml")])
+        main(["evaluate", "--config", str(tmp_path / "absent.yaml")])

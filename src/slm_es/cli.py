@@ -10,9 +10,15 @@ from urllib.error import URLError
 
 from pydantic import ValidationError
 
-from slm_es.config import ConfigError, RunConfig, load_config
-from slm_es.generation import REPLIES_FILENAME, generate_replies, write_replies
-from slm_es.items import ItemFileError, read_items, write_items
+from slm_es.config import (
+    ConfigError,
+    QuantisationConfig,
+    ReplayRuntimeConfig,
+    RunConfig,
+    load_config,
+)
+from slm_es.generation import CellSettings, StaleResultsError, evaluate_grid
+from slm_es.items import Item, ItemFileError, read_items, write_items
 from slm_es.metadata import collect_run_metadata, write_run_metadata
 from slm_es.mgsm import (
     MGSM_COMMIT,
@@ -22,10 +28,39 @@ from slm_es.mgsm import (
     ParallelItemsError,
     load_mgsm,
 )
-from slm_es.runtime import ReplayRuntime
-from slm_es.transport import fetch_bytes
+from slm_es.runtime import (
+    ModelDigestError,
+    ModelNotAvailableError,
+    OllamaRuntime,
+    ReplayRuntime,
+    Runtime,
+    verify_ollama_model,
+)
+from slm_es.transport import UrllibJsonClient, fetch_bytes
 
 logger = logging.getLogger(__name__)
+
+USER_ERRORS = (
+    ConfigError,
+    ItemFileError,
+    FileNotFoundError,
+    ValidationError,
+    ChecksumError,
+    MgsmFormatError,
+    ParallelItemsError,
+    URLError,
+    StaleResultsError,
+    ModelNotAvailableError,
+    ModelDigestError,
+)
+
+
+def positive_int(text: str) -> int:
+    """Parse a strictly positive integer for argparse."""
+    value = int(text)
+    if value <= 0:
+        raise argparse.ArgumentTypeError(f"expected a positive integer, got {text}")
+    return value
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -35,16 +70,23 @@ def build_parser() -> argparse.ArgumentParser:
         description="Spanish-versus-English MGSM evaluation of small instruct models.",
     )
     commands = parser.add_subparsers(dest="command", required=True)
-    generate = commands.add_parser(
-        "generate",
-        help="Query the configured runtime for every item and write replies plus run.json.",
+    evaluate = commands.add_parser(
+        "evaluate",
+        help="Run every model x quantisation x language cell of a config; resumable.",
     )
-    generate.add_argument(
+    evaluate.add_argument(
         "--config",
         type=Path,
         required=True,
         help="Run config YAML, for example configs/smoke.yaml. Paths inside it are "
         "relative to the current directory.",
+    )
+    evaluate.add_argument(
+        "--limit",
+        type=positive_int,
+        default=None,
+        help="Evaluate only the first N items per language (for timing passes). "
+        "Default: all items.",
     )
     fetch = commands.add_parser(
         "fetch-mgsm",
@@ -66,25 +108,41 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def build_runtime(config: RunConfig, quantisation: QuantisationConfig) -> Runtime:
+    """Construct the configured runtime for one model file."""
+    runtime = config.runtime
+    if isinstance(runtime, ReplayRuntimeConfig):
+        return ReplayRuntime.from_jsonl(runtime.replies_path, quantisation.tag)
+    client = UrllibJsonClient(runtime.request_timeout_seconds)
+    provenance = verify_ollama_model(client, runtime, quantisation)
+    return OllamaRuntime(client, runtime, quantisation.tag, config.seed, provenance)
+
+
+def first_items(items: list[Item], limit: int | None) -> list[Item]:
+    """Keep the items whose id is among the first ``limit`` distinct ids."""
+    if limit is None:
+        return items
+    ids = list(dict.fromkeys(item.item_id for item in items))[:limit]
+    return [item for item in items if item.item_id in set(ids)]
+
+
+def run_evaluate(config: RunConfig, repo_dir: Path, limit: int | None) -> Path:
+    """Evaluate the grid of ``config`` and return the run directory."""
+    run_dir = config.output_dir / config.name
+    write_run_metadata(run_dir, collect_run_metadata(config, repo_dir, datetime.now(UTC)))
+    items = first_items(read_items(config.items_path, config.languages), limit)
+    settings = CellSettings(config.generation.max_new_tokens, time.perf_counter)
+    added = evaluate_grid(config, items, lambda q: build_runtime(config, q), settings)
+    logger.info("added %d records under %s", added, run_dir)
+    return run_dir
+
+
 def run_fetch_mgsm(raw_dir: Path, output: Path) -> Path:
     """Download, verify and convert MGSM; return the items file path."""
     items = load_mgsm(PINNED_MGSM, ("es", "en"), raw_dir, fetch_bytes)
     count = write_items(output, items)
     logger.info("wrote %d MGSM items (commit %s) to %s", count, MGSM_COMMIT, output)
     return output
-
-
-def run_generate(config: RunConfig, repo_dir: Path) -> Path:
-    """Run one generation pass and return the run directory."""
-    run_dir = config.output_dir / config.name
-    record = collect_run_metadata(config, repo_dir, datetime.now(UTC))
-    write_run_metadata(run_dir, record)
-    items = read_items(config.items_path, config.languages)
-    runtime = ReplayRuntime.from_jsonl(config.runtime.replies_path)
-    replies = generate_replies(items, runtime, config.generation.max_new_tokens, time.perf_counter)
-    count = write_replies(run_dir / REPLIES_FILENAME, replies)
-    logger.info("wrote %d replies to %s", count, run_dir / REPLIES_FILENAME)
-    return run_dir
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -94,16 +152,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         if args.command == "fetch-mgsm":
             run_fetch_mgsm(args.raw_dir, args.output)
-        else:
-            run_generate(load_config(args.config), Path.cwd())
-    except (
-        ConfigError,
-        ItemFileError,
-        FileNotFoundError,
-        ValidationError,
-        ChecksumError,
-        MgsmFormatError,
-        ParallelItemsError,
-        URLError,
-    ) as error:
+        elif args.command == "evaluate":
+            run_evaluate(load_config(args.config), Path.cwd(), args.limit)
+    except USER_ERRORS as error:
         raise SystemExit(f"slm-es: error: {error}") from error
