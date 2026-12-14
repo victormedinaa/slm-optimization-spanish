@@ -37,6 +37,7 @@ from slm_es.runtime import (
     Runtime,
     verify_ollama_model,
 )
+from slm_es.stats import paired_minimum_detectable_effect
 from slm_es.transport import UrllibJsonClient, fetch_bytes
 
 logger = logging.getLogger(__name__)
@@ -45,6 +46,8 @@ DEFAULT_RESAMPLES = 10_000
 CONFIDENCE = 0.95
 MCNEMAR_ALPHA = 0.05
 TARGET_POWER = 0.8
+MGSM_ITEMS = 250
+DISCORDANT_RATES = (0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4)
 
 USER_ERRORS = (
     ConfigError,
@@ -142,7 +145,37 @@ def build_parser() -> argparse.ArgumentParser:
         default=0,
         help="Seed of the bootstrap generator (default: 0).",
     )
+    mde = commands.add_parser(
+        "mde",
+        help="Tabulate the minimum detectable paired accuracy difference (McNemar, "
+        f"alpha {MCNEMAR_ALPHA}, power {TARGET_POWER}) for several discordant rates.",
+    )
+    mde.add_argument(
+        "--items",
+        type=positive_int,
+        default=MGSM_ITEMS,
+        help=f"Number of paired items (default: {MGSM_ITEMS}).",
+    )
+    mde.add_argument(
+        "--output",
+        type=Path,
+        required=True,
+        help="CSV file to write, for example results/mde_n250.csv.",
+    )
     return parser
+
+
+def run_mde(n_items: int, output: Path) -> None:
+    """Write and print the minimum detectable effect for each discordant rate."""
+    rows = [
+        (rate, paired_minimum_detectable_effect(n_items, rate, MCNEMAR_ALPHA, TARGET_POWER))
+        for rate in DISCORDANT_RATES
+    ]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    lines = ["n_items,discordant_rate,mde_points"]
+    lines += [f"{n_items},{rate:.2f},{100 * mde:.1f}" for rate, mde in rows]
+    output.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    print("\n".join(lines))
 
 
 def run_report(run_dir: Path, figure: Path | None, resamples: int, seed: int) -> None:
@@ -202,6 +235,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     try:
         if args.command == "fetch-mgsm":
             run_fetch_mgsm(args.raw_dir, args.output)
+        elif args.command == "mde":
+            run_mde(args.items, args.output)
         elif args.command == "report":
             run_report(args.run_dir, args.figure, args.resamples, args.seed)
         elif args.command == "evaluate":

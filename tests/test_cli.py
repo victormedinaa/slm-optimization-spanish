@@ -84,3 +84,11 @@ def test_report_runs_on_the_smoke_outputs(tmp_path: Path) -> None:
     main(["report", "--run-dir", str(run_dir), "--resamples", "200"])
     assert (run_dir / "headline.md").read_text(encoding="utf-8").count("| stub-model |") == 2
     assert (run_dir / "gap_vs_quant.png").is_file()
+
+
+def test_mde_table_matches_the_formula(tmp_path: Path) -> None:
+    output = tmp_path / "mde.csv"
+    main(["mde", "--items", "250", "--output", str(output)])
+    rows = output.read_text(encoding="utf-8").splitlines()
+    assert rows[0] == "n_items,discordant_rate,mde_points"
+    assert "250,0.20,7.9" in rows
