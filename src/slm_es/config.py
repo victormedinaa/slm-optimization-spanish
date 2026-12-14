@@ -5,43 +5,90 @@ directory, so every command is meant to run from the repository root.
 """
 
 from pathlib import Path
-from typing import Literal
+from typing import Annotated, Literal
 
 import yaml
-from pydantic import BaseModel, ConfigDict, Field, PositiveInt
+from pydantic import BaseModel, ConfigDict, Field, PositiveFloat, PositiveInt, model_validator
 
 Language = Literal["es", "en"]
+QuantLevel = Literal["F16", "Q8_0", "Q6_K", "Q5_K_M", "Q4_K_M", "Q4_0"]
+Slug = Annotated[str, Field(min_length=1, pattern=r"^[A-Za-z0-9_.-]+$")]
 
 
-class ReplayRuntimeConfig(BaseModel):
-    """Runtime that returns recorded replies; used by the smoke config and tests."""
-
+class _Frozen(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True)
+
+
+class ReplayRuntimeConfig(_Frozen):
+    """Runtime that returns recorded replies; used by the smoke config and tests."""
 
     kind: Literal["replay"]
     replies_path: Path
 
 
-class GenerationConfig(BaseModel):
-    """Decoding limits shared by every runtime."""
+class OllamaRuntimeConfig(_Frozen):
+    """Ollama server reached over HTTP; it runs GGUF files through llama.cpp.
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    ``num_thread`` fixes the CPU thread count, which also fixes the
+    floating-point reduction order; ``num_ctx`` is the context window in tokens.
+    """
+
+    kind: Literal["ollama"]
+    base_url: str = "http://localhost:11434"
+    num_thread: PositiveInt
+    num_ctx: PositiveInt
+    request_timeout_seconds: PositiveFloat
+
+
+RuntimeConfig = Annotated[ReplayRuntimeConfig | OllamaRuntimeConfig, Field(discriminator="kind")]
+
+
+class GenerationConfig(_Frozen):
+    """Decoding limits shared by every runtime."""
 
     max_new_tokens: PositiveInt
 
 
-class RunConfig(BaseModel):
-    """One generation run: which items, which runtime, where outputs go."""
+class QuantisationConfig(_Frozen):
+    """One GGUF file of a model: its level, runtime tag and expected SHA-256."""
 
-    model_config = ConfigDict(extra="forbid", frozen=True)
+    level: QuantLevel
+    tag: str = Field(min_length=1)
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
 
-    name: str = Field(min_length=1, pattern=r"^[A-Za-z0-9_.-]+$")
+
+class ModelConfig(_Frozen):
+    """A model and the quantisation levels evaluated for it."""
+
+    name: Slug
+    quantisations: tuple[QuantisationConfig, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _levels_are_unique(self) -> "ModelConfig":
+        levels = [quantisation.level for quantisation in self.quantisations]
+        if len(set(levels)) != len(levels):
+            raise ValueError(f"model {self.name} lists a quantisation level twice")
+        return self
+
+
+class RunConfig(_Frozen):
+    """One evaluation grid: items, languages, models x quantisation levels, runtime."""
+
+    name: Slug
     seed: int = Field(ge=0)
     items_path: Path
     languages: tuple[Language, ...] = Field(min_length=1)
     output_dir: Path
     generation: GenerationConfig
-    runtime: ReplayRuntimeConfig
+    runtime: RuntimeConfig
+    models: tuple[ModelConfig, ...] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def _model_names_are_unique(self) -> "RunConfig":
+        names = [model.name for model in self.models]
+        if len(set(names)) != len(names):
+            raise ValueError("model names must be unique")
+        return self
 
 
 class ConfigError(ValueError):

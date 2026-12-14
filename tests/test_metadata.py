@@ -6,19 +6,8 @@ from pathlib import Path
 import pytest
 
 from slm_es.config import RunConfig
-from slm_es.metadata import collect_run_metadata, read_git_state, write_run_metadata
+from slm_es.metadata import collect_run_metadata, cpu_model, read_git_state, write_run_metadata
 
-CONFIG = RunConfig.model_validate(
-    {
-        "name": "unit",
-        "seed": 7,
-        "items_path": "items.jsonl",
-        "languages": ["es"],
-        "output_dir": "runs",
-        "generation": {"max_new_tokens": 8},
-        "runtime": {"kind": "replay", "replies_path": "replies.jsonl"},
-    }
-)
 STARTED_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
 
@@ -57,12 +46,21 @@ def test_outside_git_has_no_sha(tmp_path: Path) -> None:
     assert state.sha is None
 
 
-def test_written_metadata_holds_config_seed_and_versions(repo: Path) -> None:
-    record = collect_run_metadata(CONFIG, repo, STARTED_AT)
+def test_written_metadata_holds_config_seed_and_versions(
+    repo: Path, config_dict: dict[str, object]
+) -> None:
+    config = RunConfig.model_validate(config_dict)
+    record = collect_run_metadata(config, repo, STARTED_AT)
     path = write_run_metadata(repo / "out", record)
     written = json.loads(path.read_text(encoding="utf-8"))
-    assert RunConfig.model_validate(written["config"]) == CONFIG
+    assert RunConfig.model_validate(written["config"]) == config
     assert written["seed"] == 7
     assert written["started_at"] == "2026-01-02T03:04:05+00:00"
     assert written["git"]["sha"] == read_git_state(repo).sha
     assert "pydantic" in {name.lower() for name in written["packages"]}
+
+
+def test_cpu_model_is_read_from_cpuinfo(tmp_path: Path) -> None:
+    cpuinfo = tmp_path / "cpuinfo"
+    cpuinfo.write_text("processor\t: 0\nmodel name\t: Example CPU 9000\n", encoding="utf-8")
+    assert cpu_model(cpuinfo) == "Example CPU 9000"

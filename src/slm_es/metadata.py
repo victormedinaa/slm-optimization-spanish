@@ -1,9 +1,9 @@
 """Provenance written next to every run's outputs.
 
 Each run records the resolved config, the git commit and whether the tree
-was dirty, the seed, the interpreter, and the version of every installed
-distribution, so a results file can be traced back to the exact code and
-environment that produced it.
+was dirty, the seed, the interpreter, the CPU model, and the version of
+every installed distribution, so a results file can be traced back to the
+exact code and environment that produced it.
 """
 
 import json
@@ -37,6 +37,7 @@ class RunMetadata:
     started_at: str
     python: str
     platform: str
+    cpu: str
     packages: dict[str, str]
 
 
@@ -65,6 +66,16 @@ def _git(repo_dir: Path, *args: str) -> str | None:
     return completed.stdout.strip()
 
 
+def cpu_model(cpuinfo: Path) -> str:
+    """Return the CPU model name from a Linux ``cpuinfo`` file, else ``platform.processor()``."""
+    if cpuinfo.is_file():
+        for line in cpuinfo.read_text(encoding="utf-8", errors="replace").splitlines():
+            key, _, value = line.partition(":")
+            if key.strip() == "model name":
+                return value.strip()
+    return platform.processor() or "unknown"
+
+
 def installed_packages() -> dict[str, str]:
     """Map every installed distribution name to its version, sorted by name."""
     versions = {dist.metadata["Name"]: dist.version for dist in metadata.distributions()}
@@ -83,6 +94,7 @@ def collect_run_metadata(config: RunConfig, repo_dir: Path, started_at: datetime
         started_at=started_at.isoformat(),
         python=platform.python_version(),
         platform=platform.platform(),
+        cpu=cpu_model(Path("/proc/cpuinfo")),
         packages=installed_packages(),
     )
 

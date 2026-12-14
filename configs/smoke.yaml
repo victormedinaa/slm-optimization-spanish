@@ -8,3 +8,12 @@ generation:
 runtime:
   kind: replay
   replies_path: data/smoke/replies.jsonl
+models:
+  - name: stub-model
+    quantisations:
+      - level: F16
+        tag: stub-model:F16
+        sha256: "0000000000000000000000000000000000000000000000000000000000000000"
+      - level: Q4_K_M
+        tag: stub-model:Q4_K_M
+        sha256: "0000000000000000000000000000000000000000000000000000000000000000"

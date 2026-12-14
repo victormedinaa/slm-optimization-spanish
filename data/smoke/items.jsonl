@@ -2,3 +2,11 @@
 {"item_id": "smoke-001", "language": "en", "question": "Ana has 3 boxes with 12 pencils each. How many pencils does she have in total?", "answer": 36}
 {"item_id": "smoke-002", "language": "es", "question": "Un tren recorre 1.500 metros y luego 250 metros más. ¿Cuántos metros recorre?", "answer": 1750}
 {"item_id": "smoke-002", "language": "en", "question": "A train travels 1,500 metres and then 250 more metres. How many metres does it travel?", "answer": 1750}
+{"item_id": "smoke-003", "language": "es", "question": "Luis compra 4 manzanas y 5 peras. ¿Cuántas frutas compra?", "answer": 9}
+{"item_id": "smoke-003", "language": "en", "question": "Luis buys 4 apples and 5 pears. How many pieces of fruit does he buy?", "answer": 9}
+{"item_id": "smoke-004", "language": "es", "question": "Una granja produce 500 litros de leche al día. ¿Cuántos litros produce en 5 días?", "answer": 2500}
+{"item_id": "smoke-004", "language": "en", "question": "A farm produces 500 litres of milk a day. How many litres does it produce in 5 days?", "answer": 2500}
+{"item_id": "smoke-005", "language": "es", "question": "Marta tenía 10 caramelos y regaló 3. ¿Cuántos le quedan?", "answer": 7}
+{"item_id": "smoke-005", "language": "en", "question": "Marta had 10 sweets and gave away 3. How many does she have left?", "answer": 7}
+{"item_id": "smoke-006", "language": "es", "question": "Una caja tiene 6 filas de 8 huevos. ¿Cuántos huevos hay?", "answer": 48}
+{"item_id": "smoke-006", "language": "en", "question": "A box has 6 rows of 8 eggs. How many eggs are there?", "answer": 48}
