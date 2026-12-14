@@ -61,3 +61,25 @@ Verified 2026-12-14 through the Hugging Face model API.
 ## Results layout
 
 - `results/<run>/<model>/<level>/<language>.jsonl` holds one record per item; `runtime.json` next to it holds the runtime provenance. `run.json` records the latest invocation (config, git SHA and dirty flag, seed, CPU, package versions). Earlier invocations of a resumed run are not kept; `runtime.json` guards the part that matters, the runtime and model file.
+
+## A 6-hour grid: 0.5B and 1.5B at Q8_0 and Q4_K_M
+
+Measured 2026-12-14 on an Intel Core Ultra 5 238V (8 cores) under WSL2, Ollama 0.40.22, 4 threads, while a training job held about 4 cores (load average 4 to 10).
+
+- Context: the headline grid is 40 to 78 CPU-hours. I want a first complete result that fits in one sitting: two sizes, two levels, both languages, all 250 items, which is 8 cells and 2000 replies.
+- Inputs: `results/timing/` (0.5B Q4_K_M, items 1 to 3) and `results/timing-1.5b/` (1.5B Q4_K_M, items 1 to 3, from `configs/timing_1.5b.yaml`). Rates are generated tokens over wall-clock seconds per reply, so they include prompt processing.
+- Reply lengths: 0.5B English 196, 223 and 257 tokens; 1.5B 194 to 299 tokens (mean 244) in both languages; 3B 181 and 329. The 0.5B model answers the Spanish prompt in 7 to 13 tokens with no reasoning ("Respuesta final: $160"), 0.6 to 5.7 s per reply. No reply reached the cap.
+- Rates: 0.5B Q4_K_M 14.6 tokens/s pooled over its English cell (20.4 on its fastest reply); 1.5B Q4_K_M 6.8 pooled (14.2 fastest). The fastest single reply is my proxy for an idle machine; I have no idle measurement. I did not pull the Q8_0 files for timing. I scale their rate by file size (Q8_0 is 1.38 times the 0.5B Q4_K_M file and 1.70 times the 1.5B one), which assumes decoding is memory-bound. Q8_0 kernels are cheaper per weight than Q4_K, so that is the pessimistic end; the optimistic end is Q8_0 as fast as Q4_K_M.
+- Estimate (hours; 0.5B Q8_0, 0.5B Q4_K_M, 1.5B Q8_0, 1.5B Q4_K_M; total):
+
+| Machine | Q8_0 rate assumption | 0.5B Q8_0 | 0.5B Q4_K_M | 1.5B Q8_0 | 1.5B Q4_K_M | Total |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: |
+| Shared, as measured | file-size scaling | 1.7 | 1.3 | 8.4 | 5.0 | 16.4 |
+| Shared, as measured | same as Q4_K_M | 1.3 | 1.3 | 5.0 | 5.0 | 12.4 |
+| Idle proxy (fastest reply) | file-size scaling | 1.2 | 0.8 | 4.0 | 2.4 | 8.4 |
+| Idle proxy (fastest reply) | same as Q4_K_M | 0.8 | 0.8 | 2.4 | 2.4 | 6.4 |
+
+  Each cell is 250 x (mean reply tokens / rate), with the 0.5B Spanish cell taken as 250 x measured seconds per reply.
+- Levers considered: a token cap below the typical reply (256 would have cut 3 of the 6 measured 1.5B replies, so accuracy would measure truncation); a shorter prompt (changes the experiment and breaks comparability with the headline grid); more threads (untested; the 238V has 4 performance and 4 low-power cores and I could not time 8 threads while the other job ran); dropping items or factors (excluded by the design).
+- Choice: `configs/grid_6h.yaml` keeps the prompt, `num_thread=4` and `num_ctx=2048` of the headline grid and lowers `max_new_tokens` from 512 to 384. 384 is 1.28 times the longest reply measured for these two models; it changes the expected time very little and bounds the cost of a reply that loops until the cap. The report's `truncated` column per cell is the diagnostic; if it exceeds a few percent in any cell, the cap is biting and the cell should be rerun at 512 under a new run name.
+- Consequence: on measured inputs the grid does not fit in 6 hours on a shared machine. On an idle machine it takes about 6.4 to 8.4 hours depending on the Q8_0 speed. The run is resumable, and the 0.5B Q8_0 cell runs first, so its `mean_seconds` after a few minutes settles which end of the range applies. The run directory is `results/grid-6h`, separate from `results/headline`, because the cap differs.
