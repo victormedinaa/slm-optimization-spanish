@@ -64,6 +64,17 @@ def test_gap_change_is_relative_to_the_most_precise_level() -> None:
     assert change.ci_low <= change.change <= change.ci_high
 
 
+def test_quant_effect_is_paired_per_language_and_hand_checked() -> None:
+    spanish, english = build_report(CELLS, SETTINGS).quant_effects
+    assert (spanish.language, spanish.level, spanish.reference_level) == ("es", "Q4_K_M", "F16")
+    assert spanish.change == pytest.approx(-0.3)
+    assert (spanish.level_only, spanish.reference_only) == (0, 3)
+    assert spanish.p_exact == pytest.approx(0.25)
+    assert spanish.p_mid == pytest.approx(0.125)
+    assert spanish.mde is not None
+    assert (english.change, english.p_mid, english.mde) == (0.0, 1.0, None)
+
+
 def test_cell_summary_reports_speed() -> None:
     first = build_report(CELLS, SETTINGS).cells[0]
     assert first.mean_seconds == pytest.approx(0.5)
@@ -99,6 +110,8 @@ def test_written_report_round_trips_through_the_run_directory(tmp_path: Path) ->
     assert [row["level"] for row in rows] == ["F16", "Q4_K_M"]
     assert (tmp_path / "figure.png").stat().st_size > 0
     assert (tmp_path / "headline.md").is_file()
+    with (tmp_path / "quant_effects.csv").open(encoding="utf-8") as handle:
+        assert [row["language"] for row in csv.DictReader(handle)] == ["es", "en"]
 
 
 def test_empty_run_directory_is_an_error(tmp_path: Path) -> None:
