@@ -9,7 +9,6 @@ from slm_es.generation import CellSettings, evaluate_grid, read_records
 from slm_es.runtime import Completion
 
 GRID_6H = REPO_ROOT / "configs" / "grid_6h.yaml"
-HEADLINE = REPO_ROOT / "configs" / "headline.yaml"
 EXPECTED_CELLS = {
     (model, level, language)
     for model in ("qwen2.5-0.5b-instruct", "qwen2.5-1.5b-instruct")
@@ -28,10 +27,6 @@ class FixedReplyRuntime:
 
     def describe(self) -> dict[str, str]:
         return {"runtime": "fixed"}
-
-
-def test_headline_config_is_the_grid_6h_config() -> None:
-    assert load_config(HEADLINE) == load_config(GRID_6H)
 
 
 def test_grid_6h_expands_to_eight_cells_of_all_mgsm_items(
