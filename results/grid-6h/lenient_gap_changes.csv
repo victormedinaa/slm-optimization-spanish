@@ -1,0 +1,3 @@
+model,level,reference_level,n_items,change,ci_low,ci_high
+qwen2.5-0.5b-instruct,Q4_K_M,Q8_0,250,0.068,-0.008000000000000007,0.14
+qwen2.5-1.5b-instruct,Q4_K_M,Q8_0,250,-0.06400000000000011,-0.14399999999999996,0.015999999999999903
