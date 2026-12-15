@@ -10,7 +10,9 @@ gap uses only items answered in both languages.
 The gap, gap-change and quantisation-effect files are written twice: under
 the strict verdicts, and with a ``lenient_`` prefix under the lenient
 last-number reading of :mod:`slm_es.lenient`, as a sensitivity check on the
-final-answer marker rule.
+final-answer marker rule. ``quant_effects_untruncated.csv`` repeats the
+strict quantisation effects on the items whose replies are complete at both
+levels, which separates the effect of quantisation from that of the token cap.
 """
 
 import csv
@@ -169,6 +171,16 @@ class ScoredRun:
     def correct(self, key: CellKey) -> dict[str, bool]:
         """Map item id to whether the reply of cell ``key`` is a hit under ``rule``."""
         return {record.item_id: self.rule(record) for record in self.cells[key]}
+
+
+def untruncated(
+    cells: Mapping[CellKey, Sequence[ItemRecord]],
+) -> dict[CellKey, list[ItemRecord]]:
+    """The cells without their truncated replies.
+
+    Aligning two cells of the result keeps only the items complete in both.
+    """
+    return {key: [r for r in records if not r.truncated] for key, records in cells.items()}
 
 
 def aligned(*columns: Mapping[str, bool]) -> tuple[BoolArray, ...]:
@@ -342,11 +354,16 @@ class Comparisons:
 
 @dataclass(frozen=True)
 class Report:
-    """Per-cell summaries and the comparisons under the strict and lenient rules."""
+    """Per-cell summaries, the comparisons under both rules, and the untruncated effects.
+
+    ``untruncated_quant_effects`` are strict quantisation effects on the items
+    untruncated at both levels; ``n_items`` counts the items kept.
+    """
 
     cells: list[CellSummary]
     strict: Comparisons
     lenient: Comparisons
+    untruncated_quant_effects: list[QuantEffect]
 
 
 def compare(run: ScoredRun, rng: np.random.Generator, settings: ReportSettings) -> Comparisons:
@@ -362,26 +379,38 @@ def compare(run: ScoredRun, rng: np.random.Generator, settings: ReportSettings) 
         changes += [
             summarise_change(model, (level, levels[0]), run, rng, settings) for level in levels[1:]
         ]
-    effects = [
+    return Comparisons(gaps, changes, quant_effects(run, levels_by_model, rng, settings))
+
+
+def quant_effects(
+    run: ScoredRun,
+    levels_by_model: Mapping[str, Sequence[QuantLevel]],
+    rng: np.random.Generator,
+    settings: ReportSettings,
+) -> list[QuantEffect]:
+    """Every level against the most precise level of its model, in each language."""
+    return [
         summarise_quant_effect((model, level, language), levels[0], run, rng, settings)
         for model, levels in levels_by_model.items()
         for level in levels[1:]
         for language in LANGUAGES
     ]
-    return Comparisons(gaps, changes, effects)
 
 
 def build_report(cells: Mapping[CellKey, Sequence[ItemRecord]], settings: ReportSettings) -> Report:
     """Compute every summary from one generator seeded with ``settings.seed``.
 
-    The draw order is cells, strict comparisons, lenient comparisons, so the
-    lenient sensitivity check leaves every strict interval unchanged.
+    The draw order is cells, strict comparisons, lenient comparisons, then
+    the untruncated quantisation effects, so each later check leaves every
+    earlier interval unchanged.
     """
     rng = np.random.default_rng(settings.seed)
     cell_rows = [summarise_cell(key, cells[key], rng, settings) for key in sorted(cells)]
     strict = compare(ScoredRun(cells, strict_correct), rng, settings)
     lenient = compare(ScoredRun(cells, lenient_correct), rng, settings)
-    return Report(cell_rows, strict, lenient)
+    complete = ScoredRun(untruncated(cells), strict_correct)
+    untruncated_effects = quant_effects(complete, paired_levels(cells), rng, settings)
+    return Report(cell_rows, strict, lenient, untruncated_effects)
 
 
 SummaryRow = CellSummary | GapSummary | GapChange | QuantEffect
@@ -485,6 +514,9 @@ def write_report(run_dir: Path, figure_path: Path, settings: ReportSettings) -> 
     write_csv(run_dir / "cells.csv", report.cells, CellSummary)
     write_comparisons(run_dir, "", report.strict)
     write_comparisons(run_dir, "lenient_", report.lenient)
+    write_csv(
+        run_dir / "quant_effects_untruncated.csv", report.untruncated_quant_effects, QuantEffect
+    )
     (run_dir / "headline.md").write_text(
         headline_markdown(report, settings.confidence), encoding="utf-8"
     )

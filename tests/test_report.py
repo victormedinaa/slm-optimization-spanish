@@ -1,4 +1,5 @@
 import csv
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -155,3 +156,52 @@ def test_lenient_comparisons_are_written_next_to_the_strict_ones(tmp_path: Path)
     for name in ("gaps.csv", "gap_changes.csv", "quant_effects.csv"):
         strict = (tmp_path / name).read_text(encoding="utf-8").splitlines()[0]
         assert (tmp_path / f"lenient_{name}").read_text(encoding="utf-8").splitlines()[0] == strict
+
+
+def truncating_cell(
+    level: QuantLevel, correct: list[int], truncated: list[int]
+) -> list[ItemRecord]:
+    def verdict(item: int) -> str:
+        if item in truncated:
+            return "truncated"
+        return "correct" if item in correct else "wrong"
+
+    return [record(level, "es", i, verdict(i)) for i in range(10)]
+
+
+def test_untruncated_effect_keeps_items_complete_at_both_levels() -> None:
+    cells = {
+        ("m", "F16", "es"): truncating_cell("F16", [0, 1, 2, 3, 4, 5], [9]),
+        ("m", "F16", "en"): cell("F16", "en", list(range(8))),
+        ("m", "Q4_K_M", "es"): truncating_cell("Q4_K_M", [0, 1, 2], [3, 4]),
+        ("m", "Q4_K_M", "en"): cell("Q4_K_M", "en", list(range(8))),
+    }
+    report = build_report(cells, SETTINGS)
+    full = report.strict.quant_effects[0]
+    spanish, english = report.untruncated_quant_effects
+    assert (full.n_items, full.change, full.reference_only) == (10, pytest.approx(-0.3), 3)
+    assert (spanish.language, spanish.n_items) == ("es", 7)
+    assert (spanish.accuracy, spanish.reference_accuracy) == (pytest.approx(3 / 7), 4 / 7)
+    assert spanish.change == pytest.approx(-1 / 7)
+    assert (spanish.level_only, spanish.reference_only) == (0, 1)
+    assert (spanish.p_exact, spanish.p_mid) == (1.0, pytest.approx(0.5))
+    assert (english.n_items, english.change) == (10, 0.0)
+
+
+def test_without_truncation_the_untruncated_effects_match_the_strict_ones() -> None:
+    report = build_report(CELLS, SETTINGS)
+    assert report.untruncated_quant_effects == [
+        replace(effect, ci_low=new.ci_low, ci_high=new.ci_high)
+        for effect, new in zip(
+            report.strict.quant_effects, report.untruncated_quant_effects, strict=True
+        )
+    ]
+
+
+def test_untruncated_effects_are_written_with_items_kept(tmp_path: Path) -> None:
+    for (model, level, language), records in CELLS.items():
+        append_records(tmp_path / model / level / f"{language}.jsonl", records)
+    write_report(tmp_path, tmp_path / "figure.png", SETTINGS)
+    with (tmp_path / "quant_effects_untruncated.csv").open(encoding="utf-8") as handle:
+        rows = list(csv.DictReader(handle))
+    assert [(row["language"], row["n_items"]) for row in rows] == [("es", "10"), ("en", "10")]
