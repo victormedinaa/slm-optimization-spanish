@@ -83,7 +83,7 @@ The smoke config needs no model and no network. It replays recorded replies for 
 
 ## Running the headline grid
 
-The headline grid is Qwen2.5-0.5B and 1.5B Instruct at Q8_0 and Q4_K_M, both languages, all 250 items: 8 cells and 2000 replies, greedy decoding, a 384-token cap. It is defined in `configs/grid_6h.yaml`; `configs/headline.yaml` is the same file, and a test keeps them identical, so either writes to `results/grid-6h/`.
+The headline grid is Qwen2.5-0.5B and 1.5B Instruct at Q8_0 and Q4_K_M, both languages, all 250 items: 8 cells and 2000 replies, greedy decoding, a 384-token cap. It is defined in `configs/grid_6h.yaml` and writes to `results/grid-6h/`.
 
 Prerequisites: [Ollama](https://ollama.com) running locally (I used 0.40.22) and about 4.2 GB of disk for the four GGUF files.
 
