@@ -47,7 +47,7 @@ CELLS: dict[CellKey, list[ItemRecord]] = {
 
 
 def test_gap_counts_and_mcnemar_are_hand_checked() -> None:
-    report = build_report(CELLS, SETTINGS)
+    report = build_report(CELLS, SETTINGS).strict
     f16, q4 = report.gaps
     assert (f16.level, f16.accuracy_en, f16.accuracy_es) == ("F16", 0.8, 0.6)
     assert f16.gap == pytest.approx(-0.2)
@@ -58,14 +58,14 @@ def test_gap_counts_and_mcnemar_are_hand_checked() -> None:
 
 
 def test_gap_change_is_relative_to_the_most_precise_level() -> None:
-    (change,) = build_report(CELLS, SETTINGS).changes
+    (change,) = build_report(CELLS, SETTINGS).strict.changes
     assert (change.level, change.reference_level) == ("Q4_K_M", "F16")
     assert change.change == pytest.approx(-0.3)
     assert change.ci_low <= change.change <= change.ci_high
 
 
 def test_quant_effect_is_paired_per_language_and_hand_checked() -> None:
-    spanish, english = build_report(CELLS, SETTINGS).quant_effects
+    spanish, english = build_report(CELLS, SETTINGS).strict.quant_effects
     assert (spanish.language, spanish.level, spanish.reference_level) == ("es", "Q4_K_M", "F16")
     assert spanish.change == pytest.approx(-0.3)
     assert (spanish.level_only, spanish.reference_only) == (0, 3)
@@ -117,3 +117,30 @@ def test_written_report_round_trips_through_the_run_directory(tmp_path: Path) ->
 def test_empty_run_directory_is_an_error(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="no cell records"):
         write_report(tmp_path, tmp_path / "f.png", SETTINGS)
+
+
+def unmarked(level: QuantLevel, language: Language, item: int, reply: str) -> ItemRecord:
+    base = record(level, language, item, "no_answer")
+    return ItemRecord(**{**base.__dict__, "reply": reply})
+
+
+def test_lenient_rule_rescues_unmarked_last_numbers_without_touching_strict() -> None:
+    cells = {key: list(records) for key, records in CELLS.items()}
+    cells[("m", "Q4_K_M", "en")][8] = unmarked("Q4_K_M", "en", 8, "so 2 - 1 = 1 apple")
+    cells[("m", "Q4_K_M", "en")][9] = unmarked("Q4_K_M", "en", 9, "1 apple, 2 pears")
+    report = build_report(cells, SETTINGS)
+    q4_english = next(c for c in report.cells if c.level == "Q4_K_M" and c.language == "en")
+    assert (q4_english.accuracy, q4_english.lenient_accuracy) == (0.8, 0.9)
+    assert report.strict == build_report(CELLS, SETTINGS).strict
+    assert report.lenient.gaps[1].accuracy_en == pytest.approx(0.9)
+    assert report.lenient.gaps[1].en_only == report.strict.gaps[1].en_only + 1
+    assert report.lenient.changes[0].change == pytest.approx(-0.4)
+
+
+def test_lenient_comparisons_are_written_next_to_the_strict_ones(tmp_path: Path) -> None:
+    for (model, level, language), records in CELLS.items():
+        append_records(tmp_path / model / level / f"{language}.jsonl", records)
+    write_report(tmp_path, tmp_path / "figure.png", SETTINGS)
+    for name in ("gaps.csv", "gap_changes.csv", "quant_effects.csv"):
+        strict = (tmp_path / name).read_text(encoding="utf-8").splitlines()[0]
+        assert (tmp_path / f"lenient_{name}").read_text(encoding="utf-8").splitlines()[0] == strict
