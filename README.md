@@ -8,16 +8,46 @@ How many of the 250 MGSM problems does a 0.5B or 1.5B instruct model lose when t
 
 ## Headline
 
-The grid has not been run yet. Every accuracy cell stays `pending` until `results/grid-6h/` exists.
+Both models lose a large, significant share of MGSM problems in Spanish. Qwen2.5-0.5B-Instruct drops from 39.2 % to 5.2 % at Q8_0, and Qwen2.5-1.5B-Instruct from 70.0 % to 54.4 %. Going from Q8_0 to Q4_K_M did not widen the gap in either model; the point estimates move the other way, but both confidence intervals include zero. What Q4_K_M did do is cost the 1.5B model accuracy in both languages.
 
-| Model | Quantisation | English | Spanish | Gap (es - en, pp) | 95 % CI | McNemar mid-p |
-| :--- | :--- | :---: | :---: | :---: | :---: | :---: |
-| Qwen2.5-0.5B-Instruct | Q8_0 | pending | pending | pending | pending | pending |
-| Qwen2.5-0.5B-Instruct | Q4_K_M | pending | pending | pending | pending | pending |
-| Qwen2.5-1.5B-Instruct | Q8_0 | pending | pending | pending | pending | pending |
-| Qwen2.5-1.5B-Instruct | Q4_K_M | pending | pending | pending | pending | pending |
+![Spanish minus English accuracy with 95 % bootstrap CIs per quantisation level](docs/figures/gap_vs_quant.png)
 
-Two things are already measured. First, what the test can resolve: with 250 paired items, McNemar's test at alpha 0.05 and power 0.8 detects a gap of 5.6 points if 10 % of items are answered correctly in only one language, and 9.7 points if 30 % are (`results/mde_n250.csv`, from `uv run slm-es mde --output results/mde_n250.csv`). Gaps smaller than that will be reported as unresolved, not as zero. Second, speed: on my Intel Core Ultra 5 238V with 4 threads, shared with other jobs at the time, Qwen2.5-0.5B Q4_K_M generated 14.6 tokens/s on English items (`results/timing/cells.csv`) and Qwen2.5-1.5B Q4_K_M 10.2 tokens/s on English and 5.0 on Spanish items (`results/timing-1.5b/cells.csv`), three items each. At that pace the grid takes 6 to 16 hours, which is why it is not in this commit.
+Spanish versus English, 250 paired items per row, greedy decoding, one run (`results/grid-6h/gaps.csv`, also `headline.md`):
+
+| Model | Quantisation | English | Spanish | Gap (es - en, pp) | 95 % CI (pp) | Correct only in es / only in en | McNemar mid-p | MDE (pp) |
+| :--- | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| Qwen2.5-0.5B-Instruct | Q8_0 | 39.2 % | 5.2 % | -34.0 | [-40.4, -27.6] | 6 / 91 | 7.1e-21 | 11.0 |
+| Qwen2.5-0.5B-Instruct | Q4_K_M | 36.0 % | 5.2 % | -30.8 | [-37.6, -24.0] | 10 / 87 | 9.9e-17 | 11.0 |
+| Qwen2.5-1.5B-Instruct | Q8_0 | 70.0 % | 54.4 % | -15.6 | [-21.6, -9.6] | 13 / 52 | 7.2e-7 | 9.0 |
+| Qwen2.5-1.5B-Instruct | Q4_K_M | 54.8 % | 44.0 % | -10.8 | [-18.0, -4.0] | 28 / 55 | 0.0030 | 10.2 |
+
+Q4_K_M minus Q8_0 on the same items (`results/grid-6h/quant_effects.csv` and `gap_changes.csv`):
+
+| Model | Spanish accuracy (pp) | English accuracy (pp) | Change of the gap (pp) |
+| :--- | :---: | :---: | :---: |
+| Qwen2.5-0.5B-Instruct | 0.0 [-3.2, +3.2], mid-p 1.0 | -3.2 [-9.6, +3.2], mid-p 0.34 | +3.2 [-4.4, +10.4] |
+| Qwen2.5-1.5B-Instruct | -10.4 [-16.4, -4.4], mid-p 0.0011 | -15.2 [-20.8, -9.6], mid-p 4.6e-7 | +4.8 [-3.2, +12.8] |
+
+Brackets are 95 % paired bootstrap CIs. The change of the gap is `(es_Q4 - en_Q4) - (es_Q8 - en_Q8)`; it has a CI and no test. Read the table this way:
+
+- All four language gaps are significant. With eight McNemar tests in the two tables, a Bonferroni threshold of 0.05 / 8 = 0.00625 still keeps all four gaps and both 1.5B quantisation effects.
+- The 0.5B model is not affected by Q4_K_M within what 250 items resolve: English -3.2 pp against an MDE of 9.2 pp, Spanish 0.0 pp against 4.5 pp. This is "not detected", not "no effect".
+- For 1.5B, part of the English drop is format following, not arithmetic. 42 of 250 Q4_K_M English replies end without a final-answer marker or `\boxed{}` and score `no_answer`, against 1 at Q8_0 (`no_answer` column of `cells.csv`). I did not rescore them leniently; the drop is what the stated scoring rule gives.
+- The gap change of +3.2 and +4.8 pp is smaller than the CI half-width of about 7 to 8 pp, so this grid cannot say whether 4-bit quantisation changes the Spanish penalty.
+
+**What 250 items resolve.** The MDE column is the smallest paired difference McNemar's test detects at two-sided alpha 0.05 with power 0.8, from the normal approximation `(z_0.975 + z_0.8) * sqrt(p_d / n)` with n = 250 and `p_d` the discordant-pair rate observed in that comparison (for 0.5B Q8_0, (6 + 91) / 250 = 0.388, giving 11.0 pp). The formula is in `slm_es.stats.paired_minimum_detectable_effect` and tested in `tests/test_stats.py`; the second-order term is dropped. Because `p_d` is taken from the data, the MDE describes the design at the observed disagreement level, not the power of the tests already run. For other disagreement levels, `results/mde_n250.csv` (`uv run slm-es mde --output results/mde_n250.csv`) gives 5.6 pp at `p_d` = 0.10 and 9.7 pp at 0.30.
+
+**Number formats.** Spanish replies are scored by Spanish number rules only. The `correct_under_other_locale` column of `cells.csv` counts failed Spanish replies that English rules would have accepted: 0 and 1 for 0.5B (Q8_0, Q4_K_M) and 1 and 2 for 1.5B, so the strict rule costs at most 2 items (0.8 pp) in any cell. A further 9 to 13 Spanish replies per cell are `unparseable` under either reading; English cells have none.
+
+**Truncation.** The 384-token cap cut 14 to 47 replies per cell (`truncated` column), most in 1.5B Q4_K_M Spanish (47, 18.8 %). Truncated replies count as wrong, so every accuracy above is accuracy within 384 tokens.
+
+Every number above is recomputed from the committed replies, without a model, by:
+
+```bash
+uv run slm-es report --run-dir results/grid-6h --figure docs/figures/gap_vs_quant.png
+```
+
+The replies were generated at commit `ba9e6bc` on a clean tracked tree (`results/grid-6h/run.json`) and the statistics computed at `91be3d6` (`results/grid-6h/report.json`, which also stores the SHA-256 of every record file it read). The run used my Intel Core Ultra 5 238V with 4 threads; `cells.csv` holds the speed of each cell, which depended on other load on the machine and is not a benchmark.
 
 An earlier version of this repository reported 61.9 % and 38.3 % for fine-tuned Mistral-7B variants. I removed them: no committed code produced them, and the metric behind them was an LLM judge that was told to ignore correctness and never received the question or the answer.
 
@@ -50,7 +80,7 @@ The MGSM files are in `data/mgsm/`, unchanged from google-research/url-nlp at co
 
 `evaluate` is resumable: rerunning it skips items already on disk, and it refuses to continue a cell if the prompt, the Ollama version, the chat template or the thread count changed. Every invocation writes `run.json` with the resolved config, git commit, seed, CPU model and package versions.
 
-Expected duration on my 238V with 4 threads: about 6.4 to 8.4 hours on an otherwise idle machine and 12 to 16 hours while another job holds half the cores. The inputs are the timing passes in `results/timing/` and `results/timing-1.5b/` (`uv run slm-es evaluate --config configs/timing_1.5b.yaml --limit 3`); the range comes from not knowing whether Q8_0 decodes as fast as Q4_K_M or slower in proportion to its file size. The derivation is in `docs/decisions.md`. The cap is 384 tokens because the longest reply I measured for these two models was 299; check the `truncated` column of `results/grid-6h/cells.csv`, since more than a few percent in a cell means the cap changed that cell's accuracy.
+Before the run I estimated 6.4 to 8.4 hours on an otherwise idle machine and 12 to 16 hours while another job holds half the cores. The inputs are the timing passes in `results/timing/` and `results/timing-1.5b/` (`uv run slm-es evaluate --config configs/timing_1.5b.yaml --limit 3`); the range comes from not knowing whether Q8_0 decodes as fast as Q4_K_M or slower in proportion to its file size. The derivation is in `docs/decisions.md`. The cap is 384 tokens because the longest reply in the timing passes was 299. In the full grid it cut up to 18.8 % of a cell (see Truncation above), so the timing passes underestimated reply length.
 
 ## How a reply is scored
 
@@ -74,7 +104,7 @@ The prompt asks for a last line `Respuesta final: <número>` or `Final answer: <
 
 ## Statistics
 
-Accuracy CIs and the Spanish-minus-English gap use a percentile bootstrap over items (10,000 resamples, seed 0) that draws item indices once and applies them to both languages, so the pairing is kept. The gap is tested with McNemar's test on the discordant items; I report the exact and the mid-p value. The change of the gap from Q8_0 to Q4_K_M, `(es_Q4 - en_Q4) - (es_Q8 - en_Q8)`, gets a four-way paired bootstrap CI. Each gap row also carries the minimum detectable effect for its observed discordant rate. The bootstrap is checked against `scipy.stats.bootstrap` and the exact McNemar p-value against `statsmodels`.
+Accuracy CIs and the Spanish-minus-English gap use a percentile bootstrap over items (10,000 resamples, seed 0) that draws item indices once and applies them to both languages, so the pairing is kept. The gap is tested with McNemar's test on the discordant items; I report the exact and the mid-p value. The change of the gap from Q8_0 to Q4_K_M, `(es_Q4 - en_Q4) - (es_Q8 - en_Q8)`, gets a four-way paired bootstrap CI. The accuracy change from Q8_0 to Q4_K_M in each language gets its own paired bootstrap CI and McNemar test. Each gap and change row also carries the minimum detectable effect for its observed discordant rate. The bootstrap is checked against `scipy.stats.bootstrap` and the exact McNemar p-value against `statsmodels`.
 
 ## How this differs from existing work
 
@@ -88,6 +118,7 @@ The `mgsm` tasks of [lm-evaluation-harness](https://github.com/EleutherAI/lm-eva
 - Greedy decoding gave identical replies on repeated calls for Qwen2.5-0.5B, but in a timing pass I saw one Qwen2.5-3B reply change between a cold and a warm prompt cache. The stored records are the result; a rerun may differ on a few items.
 - CPU timings depend on the machine and on its load; mine was shared with other jobs.
 - Number words ("dieciocho") are not parsed and score `no_answer`.
+- One greedy run per cell, so the CIs cover item sampling, not run-to-run variation.
 - No F16 level. The gap change compares 4-bit with 8-bit, not with the unquantised weights.
 - Qwen2.5-3B was dropped for compute (an estimated 34 more hours on my shared machine at Q8_0 and Q4_K_M) and licence reasons (Qwen Research License, non-commercial).
 
