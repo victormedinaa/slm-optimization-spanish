@@ -4,6 +4,7 @@ import argparse
 import logging
 import time
 from collections.abc import Sequence
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from urllib.error import URLError
@@ -21,7 +22,14 @@ from slm_es.config import (
 )
 from slm_es.generation import CellSettings, StaleResultsError, evaluate_grid
 from slm_es.items import Item, ItemFileError, read_items
-from slm_es.metadata import collect_run_metadata, write_run_metadata
+from slm_es.metadata import (
+    METADATA_FILENAME,
+    collect_report_metadata,
+    collect_run_metadata,
+    file_digests,
+    write_report_metadata,
+    write_run_metadata,
+)
 from slm_es.mgsm import (
     MGSM_COMMIT,
     PINNED_MGSM,
@@ -178,10 +186,24 @@ def run_mde(n_items: int, output: Path) -> None:
     print("\n".join(lines))
 
 
+def report_inputs(run_dir: Path) -> list[Path]:
+    """The cell records and, when present, the run manifest that a report reads."""
+    manifest = run_dir / METADATA_FILENAME
+    return sorted(run_dir.glob("*/*/*.jsonl")) + ([manifest] if manifest.is_file() else [])
+
+
 def run_report(run_dir: Path, figure: Path | None, resamples: int, seed: int) -> None:
-    """Write the statistics and figure of one run."""
+    """Write the statistics, figure and ``report.json`` provenance of one run."""
     settings = ReportSettings(resamples, CONFIDENCE, MCNEMAR_ALPHA, TARGET_POWER, seed)
-    report = write_report(run_dir, figure or run_dir / "gap_vs_quant.png", settings)
+    figure_path = figure or run_dir / "gap_vs_quant.png"
+    report = write_report(run_dir, figure_path, settings)
+    provenance = collect_report_metadata(
+        {**asdict(settings), "figure": figure_path.as_posix()},
+        file_digests(run_dir, report_inputs(run_dir)),
+        Path.cwd(),
+        datetime.now(UTC),
+    )
+    write_report_metadata(run_dir, provenance)
     logger.info(
         "%d cells, %d gaps, %d gap changes written to %s",
         len(report.cells),
