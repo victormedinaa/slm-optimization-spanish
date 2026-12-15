@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 
 import pytest
-from conftest import REPO_ROOT
+from conftest import REPO_ROOT, git
 
 from slm_es.cli import main
 
@@ -89,6 +89,21 @@ def test_report_runs_on_the_smoke_outputs(tmp_path: Path) -> None:
     assert "run.json" in provenance["inputs"]
     assert any(name.endswith(".jsonl") for name in provenance["inputs"])
     assert len(provenance["git"]["sha"]) == 40
+
+
+def test_report_records_the_tree_state_before_it_rewrites_tracked_outputs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    run_dir = run_smoke(tmp_path, "tracked")
+    (run_dir / "cells.csv").write_text("stale\n", encoding="utf-8")
+    git(tmp_path, "init", "-q")
+    git(tmp_path, "add", "-A")
+    git(tmp_path, "commit", "-q", "-m", "records")
+    monkeypatch.chdir(tmp_path)
+    main(["report", "--run-dir", str(run_dir), "--resamples", "200"])
+    provenance = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+    assert provenance["git"]["dirty"] is False
+    assert (run_dir / "cells.csv").read_text(encoding="utf-8") != "stale\n"
 
 
 def test_mde_table_matches_the_formula(tmp_path: Path) -> None:

@@ -193,16 +193,20 @@ def report_inputs(run_dir: Path) -> list[Path]:
 
 
 def run_report(run_dir: Path, figure: Path | None, resamples: int, seed: int) -> None:
-    """Write the statistics, figure and ``report.json`` provenance of one run."""
+    """Write the statistics, figure and ``report.json`` provenance of one run.
+
+    The git state is read before any output is written, so regenerating
+    tracked summaries that change does not mark the analysis commit dirty.
+    """
     settings = ReportSettings(resamples, CONFIDENCE, MCNEMAR_ALPHA, TARGET_POWER, seed)
     figure_path = figure or run_dir / "gap_vs_quant.png"
-    report = write_report(run_dir, figure_path, settings)
     provenance = collect_report_metadata(
         {**asdict(settings), "figure": figure_path.as_posix()},
         file_digests(run_dir, report_inputs(run_dir)),
         Path.cwd(),
         datetime.now(UTC),
     )
+    report = write_report(run_dir, figure_path, settings)
     write_report_metadata(run_dir, provenance)
     logger.info(
         "%d cells, %d gaps, %d gap changes written to %s",

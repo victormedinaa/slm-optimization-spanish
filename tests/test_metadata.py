@@ -1,9 +1,9 @@
 import json
-import subprocess
 from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
+from conftest import git
 
 from slm_es.config import RunConfig
 from slm_es.metadata import (
@@ -17,15 +17,6 @@ from slm_es.metadata import (
 )
 
 STARTED_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
-
-
-def git(repo: Path, *args: str) -> None:
-    subprocess.run(
-        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
-        cwd=repo,
-        check=True,
-        capture_output=True,
-    )
 
 
 @pytest.fixture
