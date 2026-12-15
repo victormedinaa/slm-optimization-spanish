@@ -1,9 +1,10 @@
 """Headline tables and figure computed from the per-item records of a run.
 
-Reads ``<run_dir>/<model>/<level>/<language>.jsonl`` and writes three CSV
+Reads ``<run_dir>/<model>/<level>/<language>.jsonl`` and writes four CSV
 files (per cell, per Spanish-minus-English gap, per change of the gap
-against the most precise level of each model), a Markdown headline table,
-and a gap-versus-quantisation figure. Items are aligned by ``item_id``; a
+against the most precise level of each model, per change of accuracy
+against that level in each language), a Markdown headline table, and a
+gap-versus-quantisation figure. Items are aligned by ``item_id``; a
 gap uses only items answered in both languages.
 """
 
@@ -20,6 +21,7 @@ from slm_es.config import Language, QuantLevel
 from slm_es.generation import ItemRecord, read_records
 from slm_es.stats import (
     BoolArray,
+    McNemarResult,
     difference_of_differences,
     difference_of_means,
     mcnemar,
@@ -30,6 +32,7 @@ from slm_es.stats import (
 from slm_es.verifier import Verdict, score_reply
 
 PRECISION_ORDER: tuple[QuantLevel, ...] = get_args(QuantLevel)
+LANGUAGES: tuple[Language, ...] = ("es", "en")
 SERIES_COLOURS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")
 SERIES_MARKERS = ("o", "s", "D", "^", "v", "P")
 CellKey = tuple[str, QuantLevel, Language]
@@ -98,6 +101,32 @@ class GapChange:
     ci_high: float
 
 
+@dataclass(frozen=True)
+class QuantEffect:
+    """Accuracy at ``level`` minus accuracy at ``reference_level`` in one language.
+
+    Paired on items, with a bootstrap CI, McNemar's test on the discordant
+    items (``level_only`` correct only at ``level``) and the minimum
+    detectable effect at the observed discordant rate.
+    """
+
+    model: str
+    level: QuantLevel
+    reference_level: QuantLevel
+    language: Language
+    n_items: int
+    accuracy: float
+    reference_accuracy: float
+    change: float
+    ci_low: float
+    ci_high: float
+    level_only: int
+    reference_only: int
+    p_exact: float
+    p_mid: float
+    mde: float | None
+
+
 def load_run(run_dir: Path) -> dict[CellKey, list[ItemRecord]]:
     """Read every cell file under ``run_dir``, keyed by (model, level, language)."""
     cells: dict[CellKey, list[ItemRecord]] = {}
@@ -163,6 +192,14 @@ def summarise_cell(
     )
 
 
+def detectable_effect(test: McNemarResult, n_items: int, settings: ReportSettings) -> float | None:
+    """MDE at the discordant rate observed in ``test``; ``None`` with no discordant items."""
+    discordant = (test.first_only + test.second_only) / n_items
+    if not discordant:
+        return None
+    return paired_minimum_detectable_effect(n_items, discordant, settings.alpha, settings.power)
+
+
 def summarise_gap(
     model: str,
     level: QuantLevel,
@@ -178,12 +215,6 @@ def summarise_gap(
         (spanish, english), difference_of_means, rng, settings.n_resamples, settings.confidence
     )
     test = mcnemar(spanish, english)
-    discordant = (test.first_only + test.second_only) / len(spanish)
-    mde = (
-        paired_minimum_detectable_effect(len(spanish), discordant, settings.alpha, settings.power)
-        if discordant
-        else None
-    )
     return GapSummary(
         model=model,
         level=level,
@@ -197,7 +228,42 @@ def summarise_gap(
         en_only=test.second_only,
         p_exact=test.p_exact,
         p_mid=test.p_mid,
-        mde=mde,
+        mde=detectable_effect(test, len(spanish), settings),
+    )
+
+
+def summarise_quant_effect(
+    key: CellKey,
+    reference_level: QuantLevel,
+    cells: Mapping[CellKey, Sequence[ItemRecord]],
+    rng: np.random.Generator,
+    settings: ReportSettings,
+) -> QuantEffect:
+    """Paired accuracy change from ``reference_level`` to the level of ``key``."""
+    model, level, language = key
+    quantised, reference = aligned(
+        correct_by_item(cells[key]), correct_by_item(cells[(model, reference_level, language)])
+    )
+    interval = paired_bootstrap_ci(
+        (quantised, reference), difference_of_means, rng, settings.n_resamples, settings.confidence
+    )
+    test = mcnemar(quantised, reference)
+    return QuantEffect(
+        model=model,
+        level=level,
+        reference_level=reference_level,
+        language=language,
+        n_items=len(quantised),
+        accuracy=float(quantised.mean()),
+        reference_accuracy=float(reference.mean()),
+        change=float(quantised.mean() - reference.mean()),
+        ci_low=interval.low,
+        ci_high=interval.high,
+        level_only=test.first_only,
+        reference_only=test.second_only,
+        p_exact=test.p_exact,
+        p_mid=test.p_mid,
+        mde=detectable_effect(test, len(quantised), settings),
     )
 
 
@@ -242,23 +308,35 @@ class Report:
     cells: list[CellSummary]
     gaps: list[GapSummary]
     changes: list[GapChange]
+    quant_effects: list[QuantEffect]
 
 
 def build_report(cells: Mapping[CellKey, Sequence[ItemRecord]], settings: ReportSettings) -> Report:
-    """Compute cell, gap and gap-change summaries in a fixed, seeded order."""
+    """Compute every summary in a fixed, seeded order.
+
+    Quantisation effects are drawn last, so adding them leaves the cell,
+    gap and gap-change intervals of an earlier report unchanged.
+    """
     rng = np.random.default_rng(settings.seed)
     cell_rows = [summarise_cell(key, cells[key], rng, settings) for key in sorted(cells)]
     gaps, changes = [], []
-    for model, levels in paired_levels(cells).items():
+    levels_by_model = paired_levels(cells)
+    for model, levels in levels_by_model.items():
         gaps += [summarise_gap(model, level, cells, rng, settings) for level in levels]
         changes += [
             summarise_change(model, (level, levels[0]), cells, rng, settings)
             for level in levels[1:]
         ]
-    return Report(cell_rows, gaps, changes)
+    effects = [
+        summarise_quant_effect((model, level, language), levels[0], cells, rng, settings)
+        for model, levels in levels_by_model.items()
+        for level in levels[1:]
+        for language in LANGUAGES
+    ]
+    return Report(cell_rows, gaps, changes, effects)
 
 
-SummaryRow = CellSummary | GapSummary | GapChange
+SummaryRow = CellSummary | GapSummary | GapChange | QuantEffect
 
 
 def write_csv(path: Path, rows: Sequence[SummaryRow], row_type: type[SummaryRow]) -> None:
@@ -352,6 +430,7 @@ def write_report(run_dir: Path, figure_path: Path, settings: ReportSettings) -> 
     write_csv(run_dir / "cells.csv", report.cells, CellSummary)
     write_csv(run_dir / "gaps.csv", report.gaps, GapSummary)
     write_csv(run_dir / "gap_changes.csv", report.changes, GapChange)
+    write_csv(run_dir / "quant_effects.csv", report.quant_effects, QuantEffect)
     (run_dir / "headline.md").write_text(
         headline_markdown(report, settings.confidence), encoding="utf-8"
     )

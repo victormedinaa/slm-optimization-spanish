@@ -116,7 +116,8 @@ def build_parser() -> argparse.ArgumentParser:
     report = commands.add_parser(
         "report",
         help="Compute accuracies, paired gaps, McNemar tests and bootstrap CIs for a run "
-        "and write cells.csv, gaps.csv, gap_changes.csv, headline.md and a figure.",
+        "and write cells.csv, gaps.csv, gap_changes.csv, quant_effects.csv, headline.md "
+        "and a figure.",
     )
     report.add_argument(
         "--run-dir",
