@@ -84,6 +84,11 @@ def test_report_runs_on_the_smoke_outputs(tmp_path: Path) -> None:
     main(["report", "--run-dir", str(run_dir), "--resamples", "200"])
     assert (run_dir / "headline.md").read_text(encoding="utf-8").count("| stub-model |") == 2
     assert (run_dir / "gap_vs_quant.png").is_file()
+    provenance = json.loads((run_dir / "report.json").read_text(encoding="utf-8"))
+    assert provenance["settings"]["n_resamples"] == 200
+    assert "run.json" in provenance["inputs"]
+    assert any(name.endswith(".jsonl") for name in provenance["inputs"])
+    assert len(provenance["git"]["sha"]) == 40
 
 
 def test_mde_table_matches_the_formula(tmp_path: Path) -> None:

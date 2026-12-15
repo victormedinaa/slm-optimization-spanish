@@ -6,7 +6,15 @@ from pathlib import Path
 import pytest
 
 from slm_es.config import RunConfig
-from slm_es.metadata import collect_run_metadata, cpu_model, read_git_state, write_run_metadata
+from slm_es.metadata import (
+    collect_report_metadata,
+    collect_run_metadata,
+    cpu_model,
+    file_digests,
+    read_git_state,
+    write_report_metadata,
+    write_run_metadata,
+)
 
 STARTED_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
 
@@ -58,6 +66,20 @@ def test_written_metadata_holds_config_seed_and_versions(
     assert written["started_at"] == "2026-01-02T03:04:05+00:00"
     assert written["git"]["sha"] == read_git_state(repo).sha
     assert "pydantic" in {name.lower() for name in written["packages"]}
+
+
+def test_report_metadata_records_input_digests_and_commit(repo: Path) -> None:
+    cell = repo / "m" / "Q8_0" / "es.jsonl"
+    cell.parent.mkdir(parents=True)
+    cell.write_bytes(b"abc")
+    inputs = file_digests(repo, [cell])
+    record = collect_report_metadata({"seed": 0}, inputs, repo, STARTED_AT)
+    written = json.loads(write_report_metadata(repo, record).read_text(encoding="utf-8"))
+    assert written["inputs"] == {
+        "m/Q8_0/es.jsonl": "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    }
+    assert written["git"] == {"sha": read_git_state(repo).sha, "dirty": False}
+    assert written["settings"] == {"seed": 0}
 
 
 def test_cpu_model_is_read_from_cpuinfo(tmp_path: Path) -> None:
