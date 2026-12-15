@@ -119,6 +119,17 @@ def test_empty_run_directory_is_an_error(tmp_path: Path) -> None:
         write_report(tmp_path, tmp_path / "f.png", SETTINGS)
 
 
+def test_reply_length_is_summarised_per_cell() -> None:
+    lengths = [5, 39, 40, 200, 384]
+    records = [
+        ItemRecord(**{**record("F16", "es", i, "wrong").__dict__, "tokens": n})
+        for i, n in enumerate(lengths)
+    ]
+    summary = build_report({("m", "F16", "es"): records}, SETTINGS).cells[0]
+    assert summary.median_tokens == 40.0
+    assert summary.short_replies == 2
+
+
 def unmarked(level: QuantLevel, language: Language, item: int, reply: str) -> ItemRecord:
     base = record(level, language, item, "no_answer")
     return ItemRecord(**{**base.__dict__, "reply": reply})
