@@ -41,6 +41,7 @@ PRECISION_ORDER: tuple[QuantLevel, ...] = get_args(QuantLevel)
 LANGUAGES: tuple[Language, ...] = ("es", "en")
 SERIES_COLOURS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")
 SERIES_MARKERS = ("o", "s", "D", "^", "v", "P")
+SHORT_REPLY_TOKENS = 40
 CellKey = tuple[str, QuantLevel, Language]
 ScoringRule = Callable[[ItemRecord], bool]
 
@@ -58,9 +59,11 @@ class ReportSettings:
 
 @dataclass(frozen=True)
 class CellSummary:
-    """Accuracy of one cell with its bootstrap CI, failure counts and speed.
+    """Accuracy of one cell with its bootstrap CI, failure counts, speed and reply length.
 
-    ``lenient_accuracy`` scores replies without a marker by their last number.
+    ``lenient_accuracy`` scores replies without a marker by their last number;
+    ``short_replies`` counts replies under ``SHORT_REPLY_TOKENS`` generated
+    tokens, which is too short for the step-by-step reasoning the prompt asks for.
     """
 
     model: str
@@ -78,6 +81,8 @@ class CellSummary:
     mean_seconds: float
     tokens_per_second: float
     lenient_accuracy: float
+    median_tokens: float
+    short_replies: int
 
 
 @dataclass(frozen=True)
@@ -214,6 +219,8 @@ def summarise_cell(
         mean_seconds=seconds / len(records),
         tokens_per_second=sum(tokens) / seconds if seconds else 0.0,
         lenient_accuracy=float(np.mean([lenient_correct(record) for record in records])),
+        median_tokens=float(np.median(tokens)),
+        short_replies=sum(count < SHORT_REPLY_TOKENS for count in tokens),
     )
 
 
