@@ -9,7 +9,13 @@ from slm_es.report import ReportSettings, write_report
 
 GRID_6H = REPO_ROOT / "results" / "grid-6h"
 SETTINGS = ReportSettings(n_resamples=10_000, confidence=0.95, alpha=0.05, power=0.8, seed=0)
-STRICT_FILES = ("gaps.csv", "gap_changes.csv", "quant_effects.csv", "headline.md")
+STRICT_FILES = (
+    "gaps.csv",
+    "gap_changes.csv",
+    "quant_effects.csv",
+    "quant_effects_untruncated.csv",
+    "headline.md",
+)
 STRICT_CELL_COLUMNS = (
     "model",
     "level",
