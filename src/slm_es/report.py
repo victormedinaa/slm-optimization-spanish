@@ -6,10 +6,15 @@ against the most precise level of each model, per change of accuracy
 against that level in each language), a Markdown headline table, and a
 gap-versus-quantisation figure. Items are aligned by ``item_id``; a
 gap uses only items answered in both languages.
+
+The gap, gap-change and quantisation-effect files are written twice: under
+the strict verdicts, and with a ``lenient_`` prefix under the lenient
+last-number reading of :mod:`slm_es.lenient`, as a sensitivity check on the
+final-answer marker rule.
 """
 
 import csv
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 from typing import get_args
@@ -19,6 +24,7 @@ from matplotlib.figure import Figure
 
 from slm_es.config import Language, QuantLevel
 from slm_es.generation import ItemRecord, read_records
+from slm_es.lenient import lenient_correct
 from slm_es.stats import (
     BoolArray,
     McNemarResult,
@@ -36,6 +42,7 @@ LANGUAGES: tuple[Language, ...] = ("es", "en")
 SERIES_COLOURS = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17")
 SERIES_MARKERS = ("o", "s", "D", "^", "v", "P")
 CellKey = tuple[str, QuantLevel, Language]
+ScoringRule = Callable[[ItemRecord], bool]
 
 
 @dataclass(frozen=True)
@@ -51,7 +58,10 @@ class ReportSettings:
 
 @dataclass(frozen=True)
 class CellSummary:
-    """Accuracy of one cell with its bootstrap CI, failure counts and speed."""
+    """Accuracy of one cell with its bootstrap CI, failure counts and speed.
+
+    ``lenient_accuracy`` scores replies without a marker by their last number.
+    """
 
     model: str
     level: QuantLevel
@@ -67,6 +77,7 @@ class CellSummary:
     correct_under_other_locale: int
     mean_seconds: float
     tokens_per_second: float
+    lenient_accuracy: float
 
 
 @dataclass(frozen=True)
@@ -138,9 +149,21 @@ def load_run(run_dir: Path) -> dict[CellKey, list[ItemRecord]]:
     return cells
 
 
-def correct_by_item(records: Sequence[ItemRecord]) -> dict[str, bool]:
-    """Map item id to whether the verdict was correct."""
-    return {record.item_id: record.verdict == Verdict.CORRECT for record in records}
+def strict_correct(record: ItemRecord) -> bool:
+    """Whether the verifier's verdict was correct."""
+    return record.verdict == Verdict.CORRECT
+
+
+@dataclass(frozen=True)
+class ScoredRun:
+    """The cells of a run together with the rule that decides a hit."""
+
+    cells: Mapping[CellKey, Sequence[ItemRecord]]
+    rule: ScoringRule
+
+    def correct(self, key: CellKey) -> dict[str, bool]:
+        """Map item id to whether the reply of cell ``key`` is a hit under ``rule``."""
+        return {record.item_id: self.rule(record) for record in self.cells[key]}
 
 
 def aligned(*columns: Mapping[str, bool]) -> tuple[BoolArray, ...]:
@@ -170,12 +193,13 @@ def summarise_cell(
     key: CellKey, records: Sequence[ItemRecord], rng: np.random.Generator, settings: ReportSettings
 ) -> CellSummary:
     """Accuracy, CI, failure counts and timing for one cell."""
-    (correct,) = aligned(correct_by_item(records))
+    (correct,) = aligned({record.item_id: strict_correct(record) for record in records})
     interval = paired_bootstrap_ci(
         (correct,), mean_over_items, rng, settings.n_resamples, settings.confidence
     )
     verdicts = [record.verdict for record in records]
     seconds = sum(record.seconds for record in records)
+    tokens = [record.tokens for record in records]
     return CellSummary(
         *key,
         n_items=len(records),
@@ -188,7 +212,8 @@ def summarise_cell(
         unparseable=verdicts.count(Verdict.UNPARSEABLE),
         correct_under_other_locale=count_locale_rescues(records),
         mean_seconds=seconds / len(records),
-        tokens_per_second=sum(record.tokens for record in records) / seconds if seconds else 0.0,
+        tokens_per_second=sum(tokens) / seconds if seconds else 0.0,
+        lenient_accuracy=float(np.mean([lenient_correct(record) for record in records])),
     )
 
 
@@ -203,14 +228,12 @@ def detectable_effect(test: McNemarResult, n_items: int, settings: ReportSetting
 def summarise_gap(
     model: str,
     level: QuantLevel,
-    cells: Mapping[CellKey, Sequence[ItemRecord]],
+    run: ScoredRun,
     rng: np.random.Generator,
     settings: ReportSettings,
 ) -> GapSummary:
     """Paired Spanish-minus-English gap with bootstrap CI, McNemar and MDE."""
-    spanish, english = aligned(
-        correct_by_item(cells[(model, level, "es")]), correct_by_item(cells[(model, level, "en")])
-    )
+    spanish, english = aligned(run.correct((model, level, "es")), run.correct((model, level, "en")))
     interval = paired_bootstrap_ci(
         (spanish, english), difference_of_means, rng, settings.n_resamples, settings.confidence
     )
@@ -235,14 +258,14 @@ def summarise_gap(
 def summarise_quant_effect(
     key: CellKey,
     reference_level: QuantLevel,
-    cells: Mapping[CellKey, Sequence[ItemRecord]],
+    run: ScoredRun,
     rng: np.random.Generator,
     settings: ReportSettings,
 ) -> QuantEffect:
     """Paired accuracy change from ``reference_level`` to the level of ``key``."""
     model, level, language = key
     quantised, reference = aligned(
-        correct_by_item(cells[key]), correct_by_item(cells[(model, reference_level, language)])
+        run.correct(key), run.correct((model, reference_level, language))
     )
     interval = paired_bootstrap_ci(
         (quantised, reference), difference_of_means, rng, settings.n_resamples, settings.confidence
@@ -270,7 +293,7 @@ def summarise_quant_effect(
 def summarise_change(
     model: str,
     levels: tuple[QuantLevel, QuantLevel],
-    cells: Mapping[CellKey, Sequence[ItemRecord]],
+    run: ScoredRun,
     rng: np.random.Generator,
     settings: ReportSettings,
 ) -> GapChange:
@@ -278,7 +301,7 @@ def summarise_change(
     level, reference = levels
     columns = aligned(
         *(
-            correct_by_item(cells[(model, lv, language)])
+            run.correct((model, lv, language))
             for lv in (level, reference)
             for language in ("es", "en")
         )
@@ -302,38 +325,56 @@ def paired_levels(cells: Mapping[CellKey, object]) -> dict[str, list[QuantLevel]
 
 
 @dataclass(frozen=True)
-class Report:
-    """Everything the headline needs."""
+class Comparisons:
+    """Gaps, gap changes and quantisation effects under one scoring rule."""
 
-    cells: list[CellSummary]
     gaps: list[GapSummary]
     changes: list[GapChange]
     quant_effects: list[QuantEffect]
 
 
-def build_report(cells: Mapping[CellKey, Sequence[ItemRecord]], settings: ReportSettings) -> Report:
-    """Compute every summary in a fixed, seeded order.
+@dataclass(frozen=True)
+class Report:
+    """Per-cell summaries and the comparisons under the strict and lenient rules."""
 
-    Quantisation effects are drawn last, so adding them leaves the cell,
-    gap and gap-change intervals of an earlier report unchanged.
+    cells: list[CellSummary]
+    strict: Comparisons
+    lenient: Comparisons
+
+
+def compare(run: ScoredRun, rng: np.random.Generator, settings: ReportSettings) -> Comparisons:
+    """Gaps and gap changes per model, then every quantisation effect, in a fixed order.
+
+    Quantisation effects are drawn last, so adding them left the gap and
+    gap-change intervals of earlier reports unchanged.
     """
-    rng = np.random.default_rng(settings.seed)
-    cell_rows = [summarise_cell(key, cells[key], rng, settings) for key in sorted(cells)]
     gaps, changes = [], []
-    levels_by_model = paired_levels(cells)
+    levels_by_model = paired_levels(run.cells)
     for model, levels in levels_by_model.items():
-        gaps += [summarise_gap(model, level, cells, rng, settings) for level in levels]
+        gaps += [summarise_gap(model, level, run, rng, settings) for level in levels]
         changes += [
-            summarise_change(model, (level, levels[0]), cells, rng, settings)
-            for level in levels[1:]
+            summarise_change(model, (level, levels[0]), run, rng, settings) for level in levels[1:]
         ]
     effects = [
-        summarise_quant_effect((model, level, language), levels[0], cells, rng, settings)
+        summarise_quant_effect((model, level, language), levels[0], run, rng, settings)
         for model, levels in levels_by_model.items()
         for level in levels[1:]
         for language in LANGUAGES
     ]
-    return Report(cell_rows, gaps, changes, effects)
+    return Comparisons(gaps, changes, effects)
+
+
+def build_report(cells: Mapping[CellKey, Sequence[ItemRecord]], settings: ReportSettings) -> Report:
+    """Compute every summary from one generator seeded with ``settings.seed``.
+
+    The draw order is cells, strict comparisons, lenient comparisons, so the
+    lenient sensitivity check leaves every strict interval unchanged.
+    """
+    rng = np.random.default_rng(settings.seed)
+    cell_rows = [summarise_cell(key, cells[key], rng, settings) for key in sorted(cells)]
+    strict = compare(ScoredRun(cells, strict_correct), rng, settings)
+    lenient = compare(ScoredRun(cells, lenient_correct), rng, settings)
+    return Report(cell_rows, strict, lenient)
 
 
 SummaryRow = CellSummary | GapSummary | GapChange | QuantEffect
@@ -350,6 +391,13 @@ def write_csv(path: Path, rows: Sequence[SummaryRow], row_type: type[SummaryRow]
         writer.writerows(asdict(row) for row in rows)
 
 
+def write_comparisons(run_dir: Path, prefix: str, comparisons: Comparisons) -> None:
+    """Write the gap, gap-change and quantisation-effect CSVs, file names prefixed."""
+    write_csv(run_dir / f"{prefix}gaps.csv", comparisons.gaps, GapSummary)
+    write_csv(run_dir / f"{prefix}gap_changes.csv", comparisons.changes, GapChange)
+    write_csv(run_dir / f"{prefix}quant_effects.csv", comparisons.quant_effects, QuantEffect)
+
+
 def points(value: float) -> str:
     """Format a proportion as signed percentage points with one decimal."""
     return f"{100 * value:+.1f}"
@@ -363,7 +411,7 @@ def headline_markdown(report: Report, confidence: float) -> str:
         "| McNemar mid-p | MDE (pp) |",
         "| :--- | :--- | ---: | ---: | ---: | ---: | :---: | ---: | ---: |",
     ]
-    for gap in report.gaps:
+    for gap in report.strict.gaps:
         mde = "n/a" if gap.mde is None else f"{100 * gap.mde:.1f}"
         lines.append(
             f"| {gap.model} | {gap.level} | {gap.n_items} | {100 * gap.accuracy_en:.1f} % "
@@ -428,11 +476,10 @@ def write_report(run_dir: Path, figure_path: Path, settings: ReportSettings) -> 
         raise FileNotFoundError(f"no cell records under {run_dir}")
     report = build_report(cells, settings)
     write_csv(run_dir / "cells.csv", report.cells, CellSummary)
-    write_csv(run_dir / "gaps.csv", report.gaps, GapSummary)
-    write_csv(run_dir / "gap_changes.csv", report.changes, GapChange)
-    write_csv(run_dir / "quant_effects.csv", report.quant_effects, QuantEffect)
+    write_comparisons(run_dir, "", report.strict)
+    write_comparisons(run_dir, "lenient_", report.lenient)
     (run_dir / "headline.md").write_text(
         headline_markdown(report, settings.confidence), encoding="utf-8"
     )
-    plot_gaps(report.gaps, figure_path)
+    plot_gaps(report.strict.gaps, figure_path)
     return report

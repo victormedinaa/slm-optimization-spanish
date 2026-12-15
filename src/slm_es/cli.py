@@ -207,8 +207,8 @@ def run_report(run_dir: Path, figure: Path | None, resamples: int, seed: int) ->
     logger.info(
         "%d cells, %d gaps, %d gap changes written to %s",
         len(report.cells),
-        len(report.gaps),
-        len(report.changes),
+        len(report.strict.gaps),
+        len(report.strict.changes),
         run_dir,
     )
 
