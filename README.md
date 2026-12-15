@@ -67,7 +67,7 @@ Every number above is recomputed from the committed replies, without a model, by
 uv run slm-es report --run-dir results/grid-6h --figure docs/figures/gap_vs_quant.png
 ```
 
-The replies were generated at commit `ba9e6bc` on a clean tracked tree (`results/grid-6h/run.json`) and the statistics computed at `20b1968` (`results/grid-6h/report.json`, which also stores the SHA-256 of every record file it read). The run used my Intel Core Ultra 5 238V with 4 threads; `cells.csv` holds the speed of each cell, which depended on other load on the machine and is not a benchmark.
+The replies were generated at commit `ba9e6bc` on a clean tracked tree (`results/grid-6h/run.json`) and the statistics computed at `cb35bf5` (`results/grid-6h/report.json`, which also stores the SHA-256 of every record file it read). The run used my Intel Core Ultra 5 238V with 4 threads; `cells.csv` holds the speed of each cell, which depended on other load on the machine and is not a benchmark.
 
 An earlier version of this repository reported 61.9 % and 38.3 % for fine-tuned Mistral-7B variants. I removed them: no committed code produced them, and the metric behind them was an LLM judge that was told to ignore correctness and never received the question or the answer.
 
@@ -79,7 +79,7 @@ uv run slm-es evaluate --config configs/smoke.yaml
 uv run slm-es report --run-dir runs/smoke
 ```
 
-The smoke config needs no model and no network. It replays recorded replies for six synthetic problems that I wrote in both languages (they are not MGSM items), for one stub model at two quantisation levels, and runs the real verifier, harness and statistics on them. `runs/smoke/` then holds one JSON line per item and cell, `headline.md`, `cells.csv`, three strict and three `lenient_` comparison CSV files, `report.json` and `gap_vs_quant.png`.
+The smoke config needs no model and no network. It replays recorded replies for six synthetic problems that I wrote in both languages (they are not MGSM items), for one stub model at two quantisation levels, and runs the real verifier, harness and statistics on them. `runs/smoke/` then holds one JSON line per item and cell, `headline.md`, `cells.csv`, three strict and three `lenient_` comparison CSV files, `quant_effects_untruncated.csv`, `report.json` and `gap_vs_quant.png`.
 
 ## Running the headline grid
 
