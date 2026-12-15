@@ -1,8 +1,8 @@
 {
-  "created_at": "2026-12-15T08:30:28.429462+00:00",
+  "created_at": "2026-12-15T08:44:33.627455+00:00",
   "git": {
     "dirty": false,
-    "sha": "20b196825d1d1c1455517086cd898ccc79f206b3"
+    "sha": "cb35bf5816ad85254b0f7eb6fb64136895d3649d"
   },
   "inputs": {
     "qwen2.5-0.5b-instruct/Q4_K_M/en.jsonl": "0ddb7eb8324654c82fac5b429e4cc3f8564266abef38426a2abf6c70923d0608",
